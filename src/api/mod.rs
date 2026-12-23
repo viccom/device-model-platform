@@ -1,0 +1,142 @@
+//! HTTP API：路由、鉴权、DTO 与健康检查。
+
+mod auth;
+mod categories;
+mod dto;
+mod models;
+mod precondition;
+mod search;
+mod vendors;
+
+use std::sync::Arc;
+
+use axum::extract::{FromRequest, FromRequestParts, Request as AxumRequest, State};
+use axum::http::{request::Parts, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use tower_http::limit::RequestBodyLimitLayer;
+use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tracing::Level;
+
+use crate::config::AppConfig;
+use crate::error::AppError;
+use crate::store::Db;
+
+pub use dto::{
+    CategoryNode, CategoryTreeResponse, CreateCategoryRequest, CreateModelRequest,
+    CreateVendorRequest, ListResponse, ModelListQuery, PatchCategoryRequest, PatchModelRequest,
+    PatchVendorRequest, SearchQuery, VendorListQuery,
+};
+
+/// 请求处理共享状态。
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Db,
+    pub config: Arc<AppConfig>,
+}
+
+/// 构建完整路由。`/healthz` 与 `/readyz` 不鉴权，`/api/v1` 全部要求 Bearer Token。
+pub fn router(state: AppState) -> Router {
+    let protected = Router::new()
+        .merge(vendors::router())
+        .merge(categories::router())
+        .merge(models::router())
+        .merge(search::router())
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .nest("/api/v1", protected)
+        .layer(RequestBodyLimitLayer::new(1024 * 1024))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
+        .with_state(state)
+}
+
+async fn healthz() -> Json<serde_json::Value> {
+    Json(json!({ "status": "ok" }))
+}
+
+async fn readyz(State(state): State<AppState>) -> Response {
+    match state.db.ready().await {
+        Ok(true) => (StatusCode::OK, Json(json!({ "status": "ready" }))).into_response(),
+        Ok(false) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "not_ready", "reason": "migrations" })),
+        )
+            .into_response(),
+        Err(error) => {
+            tracing::warn!(%error, "readiness check failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "status": "not_ready", "reason": "database" })),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// JSON 提取器：把 axum 的纯文本拒绝统一成平台错误体。
+pub struct ApiJson<T>(pub T);
+
+impl<T, S> FromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request(request: AxumRequest, state: &S) -> Result<Self, Self::Rejection> {
+        let axum::Json(value) = axum::Json::<T>::from_request(request, state)
+            .await
+            .map_err(|rejection| AppError::validation("body", rejection.body_text()))?;
+        Ok(Self(value))
+    }
+}
+
+/// Query 提取器：与 [`ApiJson`] 一样返回统一错误体。
+pub struct ApiQuery<T>(pub T);
+
+impl<T, S> FromRequestParts<S> for ApiQuery<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let axum::extract::Query(value) =
+            axum::extract::Query::<T>::from_request_parts(parts, state)
+                .await
+                .map_err(|rejection| AppError::validation("query", rejection.body_text()))?;
+        Ok(Self(value))
+    }
+}
+
+pub(crate) const ACTOR: &str = "api-token";
+
+pub(crate) fn page(
+    limit: Option<i64>,
+    offset: Option<i64>,
+    default_limit: i64,
+) -> Result<(i64, i64), AppError> {
+    let limit = limit.unwrap_or(default_limit);
+    let offset = offset.unwrap_or(0);
+    if !(1..=200).contains(&limit) {
+        return Err(AppError::validation("limit", "must be in 1..=200"));
+    }
+    if offset < 0 {
+        return Err(AppError::validation("offset", "must be >= 0"));
+    }
+    Ok((limit, offset))
+}

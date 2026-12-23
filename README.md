@@ -3,7 +3,7 @@
 工业设备模型目录（Rust）：厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影。
 平台是**型号库**，不是设备资产库——一个模型描述一批档案基本相同的设备，设备个体归采集侧（rs-iot / 现场）。
 
-> 状态：M0 骨架（仓库与文档体系已建，业务功能未实施）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
+> 状态：M1 已实施（Vendor / Category / DeviceModel CRUD、候选键检索、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
 
 ## 它解决什么
 
@@ -14,8 +14,19 @@
 
 ```bash
 just check        # fmt + docs + clippy + test（本机门禁）
-cargo run -j 2    # 打印版本，验证骨架
+cargo run -j 2 -- --version
+cp config.example.toml config.toml
+cargo run -j 2 -- serve   # REST API：127.0.0.1:20020
 ```
+
+API 使用 Bearer Token；`/healthz`、`/readyz` 不鉴权。主要入口：
+
+- `GET/POST /api/v1/vendors`、`GET/PATCH /api/v1/vendors/{vendor_id}`
+- `GET/POST /api/v1/categories`、`GET/PATCH /api/v1/categories/{category_id}`
+- `GET/POST /api/v1/models`、`GET/PATCH /api/v1/models/{model_code}`
+- `GET /api/v1/search?q=...&vendor_id=...&category_id=...`
+
+PostgreSQL 可选测试：`DMP_TEST_PG_URL=postgres://... just test-pg`（仅指向专用测试库）。
 
 ## 文档
 

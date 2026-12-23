@@ -1,0 +1,300 @@
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::domain::{
+    Category, DeviceModel, Extensions, ModelIdentifier, ModelStatus, SemanticTag, Vendor,
+};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateVendorRequest {
+    pub vendor_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub desc: Option<String>,
+    #[serde(default)]
+    pub extensions: Extensions,
+}
+
+impl CreateVendorRequest {
+    pub fn into_vendor(self, now: i64) -> Vendor {
+        Vendor {
+            vendor_id: self.vendor_id,
+            name: self.name,
+            aliases: self.aliases,
+            desc: self.desc,
+            extensions: self.extensions,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchVendorRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub aliases: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub desc: Option<Option<String>>,
+    #[serde(default)]
+    pub extensions: Option<Extensions>,
+}
+
+impl PatchVendorRequest {
+    pub fn apply_to(self, vendor: &mut Vendor) {
+        if let Some(name) = self.name {
+            vendor.name = name;
+        }
+        if let Some(aliases) = self.aliases {
+            vendor.aliases = aliases;
+        }
+        if let Some(desc) = self.desc {
+            vendor.desc = desc;
+        }
+        if let Some(extensions) = self.extensions {
+            vendor.extensions = extensions;
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateCategoryRequest {
+    pub category_id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub desc: Option<String>,
+    #[serde(default)]
+    pub semantic_tags: Vec<SemanticTag>,
+    #[serde(default)]
+    pub extensions: Extensions,
+}
+
+impl CreateCategoryRequest {
+    pub fn into_category(self, now: i64) -> Category {
+        Category {
+            category_id: self.category_id,
+            parent_id: self.parent_id,
+            name: self.name,
+            desc: self.desc,
+            semantic_tags: self.semantic_tags,
+            extensions: self.extensions,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchCategoryRequest {
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub parent_id: Option<Option<String>>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub desc: Option<Option<String>>,
+    #[serde(default)]
+    pub semantic_tags: Option<Vec<SemanticTag>>,
+    #[serde(default)]
+    pub extensions: Option<Extensions>,
+}
+
+impl PatchCategoryRequest {
+    pub fn apply_to(self, category: &mut Category) {
+        if let Some(parent_id) = self.parent_id {
+            category.parent_id = parent_id;
+        }
+        if let Some(name) = self.name {
+            category.name = name;
+        }
+        if let Some(desc) = self.desc {
+            category.desc = desc;
+        }
+        if let Some(semantic_tags) = self.semantic_tags {
+            category.semantic_tags = semantic_tags;
+        }
+        if let Some(extensions) = self.extensions {
+            category.extensions = extensions;
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateModelRequest {
+    pub model_code: String,
+    pub vendor_id: String,
+    pub category_id: String,
+    pub model_no: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub desc: Option<String>,
+    #[serde(default)]
+    pub identifiers: Vec<ModelIdentifier>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub oem_equivalents: Vec<String>,
+    #[serde(default)]
+    pub doc_refs: Vec<String>,
+    #[serde(default)]
+    pub status: ModelStatus,
+    #[serde(default)]
+    pub extensions: Extensions,
+}
+
+impl CreateModelRequest {
+    pub fn into_model(self, now: i64) -> DeviceModel {
+        DeviceModel {
+            model_code: self.model_code,
+            vendor_id: self.vendor_id,
+            category_id: self.category_id,
+            model_no: self.model_no,
+            name: self.name,
+            desc: self.desc,
+            identifiers: self.identifiers,
+            aliases: self.aliases,
+            oem_equivalents: self.oem_equivalents,
+            doc_refs: self.doc_refs,
+            status: self.status,
+            extensions: self.extensions,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchModelRequest {
+    #[serde(default)]
+    pub vendor_id: Option<String>,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub model_no: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub desc: Option<Option<String>>,
+    #[serde(default)]
+    pub identifiers: Option<Vec<ModelIdentifier>>,
+    #[serde(default)]
+    pub aliases: Option<Vec<String>>,
+    #[serde(default)]
+    pub oem_equivalents: Option<Vec<String>>,
+    #[serde(default)]
+    pub doc_refs: Option<Vec<String>>,
+    #[serde(default)]
+    pub status: Option<ModelStatus>,
+    #[serde(default)]
+    pub extensions: Option<Extensions>,
+}
+
+impl PatchModelRequest {
+    pub fn apply_to(self, model: &mut DeviceModel) {
+        if let Some(vendor_id) = self.vendor_id {
+            model.vendor_id = vendor_id;
+        }
+        if let Some(category_id) = self.category_id {
+            model.category_id = category_id;
+        }
+        if let Some(model_no) = self.model_no {
+            model.model_no = model_no;
+        }
+        if let Some(name) = self.name {
+            model.name = name;
+        }
+        if let Some(desc) = self.desc {
+            model.desc = desc;
+        }
+        if let Some(identifiers) = self.identifiers {
+            model.identifiers = identifiers;
+        }
+        if let Some(aliases) = self.aliases {
+            model.aliases = aliases;
+        }
+        if let Some(oem_equivalents) = self.oem_equivalents {
+            model.oem_equivalents = oem_equivalents;
+        }
+        if let Some(doc_refs) = self.doc_refs {
+            model.doc_refs = doc_refs;
+        }
+        if let Some(status) = self.status {
+            model.status = status;
+        }
+        if let Some(extensions) = self.extensions {
+            model.extensions = extensions;
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VendorListQuery {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ModelListQuery {
+    pub q: Option<String>,
+    pub vendor_id: Option<String>,
+    pub category_id: Option<String>,
+    pub status: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchQuery {
+    pub q: String,
+    pub vendor_id: Option<String>,
+    pub category_id: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ListResponse<T> {
+    pub items: Vec<T>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CategoryNode {
+    #[serde(flatten)]
+    pub category: Category,
+    pub children: Vec<CategoryNode>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CategoryTreeResponse {
+    pub items: Vec<CategoryNode>,
+}
+
+impl<T> ListResponse<T> {
+    pub fn new(items: Vec<T>, limit: i64, offset: i64) -> Self {
+        Self {
+            items,
+            limit,
+            offset,
+        }
+    }
+}
+
+fn deserialize_some<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}

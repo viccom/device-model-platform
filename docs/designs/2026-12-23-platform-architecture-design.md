@@ -1,11 +1,11 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：accepted（v1.1 已审核，待实施）
+> **状态**：partially-implemented（M1 已落地；M2–M3 待实施）
 > **日期**：2026-12-23
-> **实施**：未开始
-> **代码**：`src/lib.rs`、`src/main.rs`（M0 骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/projection/`、`src/search/`、`src/api/`（拟建）
-> **测试**：计划新增 `tests/`（拟建）
-> **遗留**：全部（M1–M3 未实施）
+> **实施**：2026-12-23 完成 M1：配置/双后端连接与迁移、Vendor/Category/DeviceModel CRUD、候选键/别名/OEM 检索、Bearer Token、健康检查、审计基本盘；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
+> **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/api/`、`src/main.rs`
+> **测试**：`tests/api_e2e.rs`（SQLite API e2e + 检索 golden）、`tests/m1_regressions.rs`（候选键/ETag/批量读取/模糊检索/品类树/OEM 批量回归）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）；M2 起新增 `src/projection/`（拟建）与版本生命周期测试
+> **遗留**：M2（ModelVersion 生命周期、content hash、Projection/bundle、地址校验器）、M3（BusinessProfile、同步器联调、RBAC/OIDC、管理 UI）
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）
 > **总览与契约**：[2026-12-22-platform-architecture.md](2026-12-22-platform-architecture.md)（同步契约 §四 的权威源）
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -170,11 +170,11 @@ q / vendor_id / category_id
         ▼
 归一化（trim、ASCII 小写折叠、统一连字符）
         │
-        ├─▶ 精确候选键：model_code / model_identifiers / aliases / OEM 等价
+        ├─▶ 精确候选键：model_code / vendor_model_no（model_no + vendor_id）/ model_identifiers / aliases / OEM 等价
         │        ├─ 1 条 → unique
         │        ├─ 多条 → ambiguous（附 matched_on 与 score）
         │        └─ 0 条 → 继续
-        └─▶ 名称/描述模糊：LOWER(name) LIKE / ILIKE（V1；FTS 后续）
+        └─▶ 名称/描述模糊：compact(列) LIKE ESCAPE（忽略大小写、空格、`_`、`-`；对 `%`/`!` 做 LIKE 转义；V1，FTS 后续）
                  ├─ 有 → ambiguous / unique
                  └─ 无 → none
 ```
@@ -438,7 +438,7 @@ Projection ──(rules)──▶ 编译输出（不持久保存中间产物，�
 - **`model_code`**：平台签发（或管理员指定），全局唯一、不可变、永不复用；也是 rs-iot `model_id` 的 `<model_code>@<revision>` 前半段。
 - **`vendor_model_no`**：厂商型号，作用域是 `vendor_id`；`(vendor_id, model_no)` 唯一。
 - **`identifiers[]`**：`scheme + issuer + value` 三元组唯一；用于 GTIN、行业标准码、旧型号。
-- **`aliases[]`**：自由文本别名，归一化（小写、去空白、统一连字符）后唯一；命中时归为 `ambiguous`（若多型号共用一个别名）。
+- **`aliases[]`**：自由文本别名，归一化后按 `(alias_norm, model_code)` 唯一；同一型号内重复拒绝，多型号共用别名时检索返回 `ambiguous`。
 - **OEM 等价**：`oem_equivalents[]` 指向其它 `model_code`；检索时双向扩展，命中后返回候选并标注 `via: oem`。
 - **条码**：不入库、不做单台设备映射；扫码工具解析出候选键后调用检索。
 
@@ -530,13 +530,13 @@ DeviceModel:    active ──deprecate──▶ deprecated
 
 - **初版同时支持 SQLite 与 PostgreSQL**；启动时按配置 `db.url` 选择后端。
 - **自动化测试以 SQLite 为主**：`just check` 只跑 SQLite（临时文件库）；PG 集成测试由 `DMP_TEST_PG_URL` 环境变量门控（见 §15）。
-- 两后端共用同一套领域逻辑与仓储接口；差异收敛在 `store/dialect.rs` 与少量方言化 SQL。
+- 两后端共用同一套领域逻辑与仓储接口；连接/事务差异收敛在 `store/db.rs`，SQL 统一使用 `$n` 占位符并保留少量后端分支。
 
 ### 8.2 方言差异处理
 
 | 差异点 | SQLite | PostgreSQL | 处理 |
 |---|---|---|---|
-| 占位符 | `?` | `$1..` | `dialect::bind_sql` 统一改写（跳过字符串字面量） |
+| 占位符 | `$1..`（SQLite 也接受） | `$1..` | 统一使用 `$n`；M1 实测两后端无需 SQL 改写 |
 | 布尔 | INTEGER 0/1 | BOOLEAN | sqlx 映射；DDL 各自声明 |
 | 时间 | BIGINT Unix 秒 | BIGINT Unix 秒 | 统一用 `i64`，不用 `TIMESTAMP` 类型 |
 | JSON 存储 | TEXT | TEXT（**不用 JSONB**） | 保字节级 `content_hash` |
@@ -555,11 +555,11 @@ DeviceModel:    active ──deprecate──▶ deprecated
 
 | 表 | 主键 | 关键列 | 约束/索引 |
 |---|---|---|---|
-| `vendors` | `vendor_id` | name, aliases_json, desc, extensions_json, timestamps | pk |
-| `categories` | `category_id` | parent_id, name, desc, semantic_tags_json, extensions_json, timestamps | parent FK；`(parent_id, name)` 索引 |
-| `device_models` | `model_code` | vendor_id, category_id, model_no, name, desc, identifiers_json, aliases_json, oem_json, status, extensions_json, timestamps | `UNIQUE(vendor_id, model_no)`；`idx(vendor_id)`、`idx(category_id)` |
+| `vendors` | `vendor_id` | name, aliases_json, desc, extensions_json, edit_version, timestamps | pk |
+| `categories` | `category_id` | parent_id, name, desc, semantic_tags_json, extensions_json, edit_version, timestamps | parent FK；`(parent_id, name)` 索引 |
+| `device_models` | `model_code` | vendor_id, category_id, model_no, name, desc, identifiers_json, aliases_json, oem_json, status, extensions_json, edit_version, timestamps | `UNIQUE(vendor_id, model_no)`；`idx(vendor_id)`、`idx(category_id)` |
 | `model_identifiers` | `id` | model_code, scheme, issuer, value_norm, note | `UNIQUE(scheme, issuer, value_norm)`；`idx(value_norm)` |
-| `model_aliases` | `id` | model_code, alias_norm | `UNIQUE(alias_norm)`；`idx(model_code)` |
+| `model_aliases` | `(alias_norm, model_code)` | model_code, alias_norm | `UNIQUE(alias_norm, model_code)`；`idx(model_code)` |
 | `model_versions` | `(model_code, revision)` | label, status, hardware_rev, firmware_range, compat_json, content_json (TEXT), content_hash, edit_version, timestamps | `idx(model_code, status)`；`UNIQUE(model_code, revision)` |
 | `tag_index` | `(model_code, revision, tag_name)` | semantic, data_type, unit, rw | 发布时物化；`idx(semantic)` |
 | `business_profiles` | `(model_code, profile_id)` | name, select_json, extend_json, status, desc | |
@@ -598,10 +598,10 @@ DeviceModel:    active ──deprecate──▶ deprecated
 | `thiserror` 2 | 库错误 | 与 rs-iot 一致 |
 | `anyhow` 1 | 二进制错误 | 仅 `main`/启动路径 |
 | `tracing` + `tracing-subscriber` | 结构化日志 | 与 rs-iot 一致 |
-| `sha2` 0.10 | `content_hash` | 标准实现 |
+| `sha2` 0.10 | `content_hash`（M2 引入） | 标准实现 |
 | `toml` 0.8 | `config.toml` | 配置简单 |
-| `time` 0.3 | 时间格式化 | 仅展示；存储用 `i64` |
-| `tower-http` 0.6（`tracing`、`limit`） | 中间件 | 请求日志与体限 |
+| `time` 0.3 | 时间格式化（M2 按需引入） | 仅展示；存储用 `i64` |
+| `tower-http` 0.6（`trace`、`limit`） | 中间件 | 请求日志与体限 |
 
 开发依赖：`tempfile`（SQLite 临时库）、`tower`（`ServiceExt::oneshot` 路由测试）、`http-body-util`、`serde_json` 已含。
 
@@ -677,7 +677,7 @@ format = "text"                    # text | json
 ## 11. 检索与定位
 
 - 入口：`GET /api/v1/search?q=...&vendor_id=...&category_id=...`。
-- 匹配顺序：精确候选键（`model_code` / `model_identifiers` / `aliases`）→ OEM 等价 → 名称/描述模糊（`LOWER(...) LIKE` / PG `ILIKE`）。
+- 匹配顺序：精确候选键（`model_code` / `model_no` / `model_identifiers` / `aliases`）→ OEM 等价 → 名称/描述模糊（compact 后 LIKE + ESCAPE）。
 - 结果三态：`unique` / `ambiguous`（含 `matched_on` 与 score）/ `none`。
 - 归一化：trim、ASCII 小写折叠、连字符统一；不做默认模糊编辑距离（避免误配）。
 - 条码：外部扫码工具解析为候选键后调用；平台只匹配已登记的候选键/别名。
@@ -687,7 +687,7 @@ format = "text"                    # text | json
 约定：
 
 - 前缀 `/api/v1`，JSON；错误见 §9.5。
-- 写操作返回资源与 `etag`（草稿 `edit_version`）；更新用 `If-Match`。
+- 元数据写操作返回资源与 `ETag: "<edit_version>"`；PATCH 必须携带匹配的 `If-Match`（支持 `*` 与多值），不匹配返回 412；草稿版本另有自己的 `edit_version`。
 - 分页 `limit`（默认 50，最大 200）/ `offset`。
 - V1 认证：`Authorization: Bearer <token>`。
 
@@ -695,7 +695,7 @@ format = "text"                    # text | json
 |---|---|---|
 | GET/POST | `/api/v1/vendors` | 厂商列表 / 新建 |
 | GET/PATCH | `/api/v1/vendors/{vendor_id}` | 详情 / 改元数据 |
-| GET/POST | `/api/v1/categories` | 品类树 / 新建 |
+| GET/POST | `/api/v1/categories` | 品类树（`{items:[{...category, children:[...]}]}`，不分页） / 新建 |
 | GET/PATCH | `/api/v1/categories/{category_id}` | 详情 / 改元数据 |
 | GET | `/api/v1/models?q=&vendor_id=&category_id=&status=` | 型号列表/检索 |
 | POST | `/api/v1/models` | 建型号 |
@@ -731,28 +731,23 @@ format = "text"                    # text | json
 
 ```text
 src/
-  main.rs            启动：配置 → store 初始化/migrate → router → graceful shutdown
+  main.rs            启动：配置 → DB connect/migrate → router → graceful shutdown
   lib.rs             对外导出
   config.rs          AppConfig（TOML + 环境变量覆盖）
   error.rs           统一错误类型（thiserror）+ API 错误映射
-  domain/            纯领域：实体、ID、校验、状态机、不变量（无 I/O）
-    ids.rs vendor.rs category.rs model.rs version.rs tag.rs comm.rs
-    projection.rs business.rs document.rs addr_template.rs
+  domain/            纯领域：实体、校验、检索结果类型（无 I/O）
+    validate.rs vendor.rs category.rs model.rs search.rs
   store/             仓储 + 迁移（SQLite / PostgreSQL 双后端）
-    mod.rs db.rs dialect.rs migrations.rs
-    repo_vendor.rs repo_category.rs repo_model.rs repo_version.rs repo_projection.rs repo_document.rs
-  projection/        投影求值、规范化 JSON、content_hash
-    mod.rs rules.rs compile.rs canonical.rs hash.rs
-  search/            候选键归一化、匹配与排序
-    mod.rs normalize.rs query.rs
-  api/               axum 路由、DTO、鉴权、错误映射
-    mod.rs auth.rs dto.rs routes_*.rs
+    mod.rs db.rs audit.rs vendor.rs category.rs model.rs search.rs
+  api/               axum 路由、DTO、鉴权、健康检查
+    mod.rs auth.rs dto.rs vendors.rs categories.rs models.rs search.rs
+  projection/        M2 拟建：投影求值、规范化 JSON、content_hash
 migrations/
-  sqlite/            0001_init.sql ...
-  postgres/          0001_init.sql ...
+  sqlite/            0001_init.sql
+  postgres/          0001_init.sql
 ```
 
-依赖方向：`api → domain/store/projection/search`；`store → domain`；`projection/search → domain`；`domain` 不依赖任何下层。禁止反向依赖。
+依赖方向：`api → domain/store`；`store → domain`；M2 起 `projection → domain`；`domain` 不依赖任何下层。禁止反向依赖。
 
 ## 14. 非功能设计
 
@@ -760,7 +755,7 @@ migrations/
 - **性能目标**：千级型号 / 万级点位目录下检索与版本读取为毫秒级；bundle 编译基准在 M2 实测后补数字。
 - **审计**：写操作记 `audit_log`（actor、action、entity、hash、ts）；发布/退役记事件。
 - **安全**：API Token；SQL 参数化；资料 URI 只允许 http/https；请求体上限；不存密钥。
-- **可观测性**：结构化日志 + request id；`/healthz`、`/readyz`。
+- **可观测性**：M1 输出 method/path/status/latency 结构化请求日志与 `/healthz`、`/readyz`；request id 排 M2。
 - **备份**：SQLite 文件快照（WAL checkpoint 后复制 / `VACUUM INTO`）；PG 用 `pg_dump`。
 - **兼容性**：bundle `schema` 字段版本化；新增字段只增不改；破坏性变更走 ADR。
 
@@ -778,7 +773,7 @@ migrations/
 | 期 | 范围 | 验收 |
 |---|---|---|
 | M0（已完成） | 仓库骨架、门禁、文档体系 | `just check` 全绿 |
-| M1 | 配置/双后端 store + migrations、Vendor/Category/DeviceModel CRUD、候选键/别名/OEM、检索三态、API Token、审计基本盘 | SQLite 单测 + API e2e 全绿；检索 golden |
+| M1（已完成） | 配置/双后端 store + migrations、Vendor/Category/DeviceModel CRUD、候选键/别名/OEM、检索三态、API Token、审计基本盘 | SQLite 单测 + API e2e 全绿；检索 golden |
 | M2 | ModelVersion 生命周期（draft/publish/retire）、content 快照与 hash、Projection 编译、bundle 端点、协议地址校验器（modbus/opcua） | golden 字节一致；并发发布唯一约束验证；PG 可选测试可跑 |
 | M3 | BusinessProfile、同步器与 rs-iot 联调、用户/RBAC（或 OIDC）、可选管理 UI | 跨仓联调记录；权限矩阵 |
 
@@ -786,7 +781,7 @@ migrations/
 
 | # | 风险/待决 | 处置 |
 |---|---|---|
-| R1 | 双后端 SQL 漂移（SQLite 绿、PG 红） | 共用仓储接口 + `dialect` 收敛差异；PG 门控测试；schema 清单测试 |
+| R1 | 双后端 SQL 漂移（SQLite 绿、PG 红） | 共用仓储接口 + `store/db.rs` 收敛连接/事务差异；PG 门控测试；schema 清单测试 |
 | R2 | 双后端重复迁移脚本维护成本 | 两套脚本同源评审；M2 起 CI 增设 PG 可选 job（有 PG 时） |
 | R3 | 同步方向（拉 vs 推） | 默认拉取；平台在内网且可直达边缘时可加推送适配 |
 | R4 | 认证/权限模型 | V1 Token；M3 上 RBAC/OIDC |

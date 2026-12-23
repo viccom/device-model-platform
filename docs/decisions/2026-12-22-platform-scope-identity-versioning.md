@@ -1,11 +1,11 @@
 # 平台范围、身份与版本：设备模型目录而非设备资产库
 
-> **状态**：accepted（方向已定稿，待实施；分期见架构与路线）
+> **状态**：partially-implemented（D1–D6 方向已定稿；M1 已落地目录/身份/检索基础）
 > **日期**：2026-12-22
-> **实施**：未开始（M0 仅有仓库骨架）
-> **代码**：`src/lib.rs`、`src/main.rs`（M0 骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/api/`（拟建）
-> **测试**：计划新增 `tests/`（拟建）
-> **遗留**：全部（M1–M3 未实施）
+> **实施**：M1 已实现 `model_code`/候选键/OEM 等价检索、目录 CRUD 与 Token API；版本发布不可变、投影与同步契约待 M2–M3
+> **代码**：`src/domain/`、`src/store/`、`src/api/`
+> **测试**：`tests/api_e2e.rs`（检索三态与 golden）
+> **遗留**：M2 版本发布/不可变与投影 bundle、M3 同步器与消费方联调
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`（消费侧实现，只读消费本平台的投影产物）
 > **关联**：[架构与路线](../designs/2026-12-22-platform-architecture.md)
 

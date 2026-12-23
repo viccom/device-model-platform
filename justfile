@@ -27,3 +27,9 @@ lint:
 test:
     cargo test -j 2
 
+# PostgreSQL 可选集成测试（默认门禁只跑 SQLite）。要求 DMP_TEST_PG_URL 指向专用测试库。
+[group('quality')]
+test-pg:
+    @test -n "$$DMP_TEST_PG_URL" || { echo "DMP_TEST_PG_URL is not set"; exit 1; }
+    cargo test -j 2 --test pg_smoke -- --ignored --test-threads=1
+

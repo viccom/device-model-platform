@@ -1,14 +1,14 @@
 # 设备模型平台架构与路线（M0–M3）
 
-> **状态**：accepted（架构方向与分期定稿；M0 骨架已建，业务功能未实施）
+> **状态**：partially-implemented（M0–M1 已落地；M2–M3 待实施）
 > **日期**：2026-12-22
-> **实施**：未开始（M0 仅有仓库骨架：Cargo / justfile / 文档门禁；领域类型未落地）
-> **代码**：`src/lib.rs`、`src/main.rs`（骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/api/`（拟建）
-> **测试**：计划新增 `tests/`（拟建）；M1 起按 TDD 建立
-> **遗留**：全部（M1–M3 未实施）
+> **实施**：M0 仓库骨架与门禁；2026-12-23 完成 M1 型号目录、SQLite/PostgreSQL 存储基础与 REST API
+> **代码**：`src/lib.rs`、`src/main.rs`、`src/config.rs`、`src/domain/`、`src/store/`、`src/api/`
+> **测试**：`tests/api_e2e.rs`、`tests/pg_smoke.rs`；M2 版本/投影测试待建
+> **遗留**：M2 版本生命周期与 bundle、M3 BusinessProfile/同步器/RBAC/UI
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
-> **详细设计**：[2026-12-23-platform-architecture-design.md](2026-12-23-platform-architecture-design.md)（v1，评审中）
+> **详细设计**：[2026-12-23-platform-architecture-design.md](2026-12-23-platform-architecture-design.md)（v1.1 accepted，M1 已实施）
 
 **Goal:** 建一个版本化的工业设备模型目录——厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影——向 rs-iot 等消费方输出确定性的编译产物。
 
