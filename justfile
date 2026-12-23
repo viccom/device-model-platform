@@ -21,11 +21,11 @@ docs:
 
 [group('quality')]
 lint:
-    cargo clippy -j 2 --all-targets -- -D warnings
+    cargo clippy -j 2 --workspace --all-targets -- -D warnings
 
 [group('quality')]
 test:
-    cargo test -j 2
+    cargo test -j 2 --workspace
 
 # PostgreSQL 可选集成测试（默认门禁只跑 SQLite）。要求 DMP_TEST_PG_URL 指向专用测试库。
 [group('quality')]

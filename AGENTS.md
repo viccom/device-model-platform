@@ -1,6 +1,6 @@
 # device-model-platform — 项目规则（Codex）
 
-> 状态：M1–M2 已实施；M3 第一切片已实施（BusinessProfile/Document CRUD + 投影可选应用 + rs-iot P3 契约级 golden 联调；同步器 CLI/RBAC/UI 与真实部署验收待实施）。
+> 状态：M1–M2 已实施；M3 已实施第一切片与同步器 CLI（BusinessProfile/Document CRUD、投影可选应用、`dmp-sync` 拉取/校验/apply、rs-iot P3 契约级 golden 联调；RBAC/UI 与真实部署验收待实施）。
 > 本文件是项目级硬约束；`docs/` 是设计与决策说明。冲突时以本文件、`docs/decisions/` 与 `docs/designs/` 为准。
 > 工程纪律沿用 rs-iot 仓库（cargo `-j 2`、文档宪法、TDD、证据三态）；本文只写本仓特有事实。
 
@@ -35,12 +35,13 @@ device-model-platform/
   justfile
   rust-toolchain.toml
   scripts/check_docs.py
+  crates/dmp-sync/           # 独立同步器 crate（CLI + 可测试同步核心）
   docs/
     README.md                  # 唯一索引
     conventions/               # 规范约束
     decisions/                 # ADR（日期前缀）
     designs/                   # 设计定稿（日期前缀）
-  src/                         # M0 骨架；M1 起分 domain/store/api
+  src/                         # 平台服务：domain/store/projection/api
 ```
 
 ## 4. 环境与资源
@@ -92,5 +93,5 @@ just check        # 以上全部
 
 ## 11. 当前下一步
 
-M1–M3 第一切片已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD 与投影可选应用；rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：同步器 CLI、真实部署联调、RBAC/OIDC、管理 UI。
+M1–M3 第一切片与同步器 CLI 已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD、投影可选应用，以及 workspace 内的 `dmp-sync`（拉取、schema/hash 校验、本地 rs-iot apply、指数退避重试）。rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：真实部署联调、RBAC/OIDC、管理 UI。
 

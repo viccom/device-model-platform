@@ -6,6 +6,10 @@ rust-version = "1.96"
 description = "Versioned catalog of industrial device models (vendor / model / yearly revision) consumed by rs-iot edge collectors."
 publish = false
 
+[workspace]
+members = ["crates/dmp-sync"]
+resolver = "2"
+
 [dependencies]
 anyhow = "1"
 axum = "0.8"
@@ -21,6 +25,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
+dmp-sync = { path = "crates/dmp-sync" }
 http-body-util = "0.1"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "postgres", "migrate", "macros"] }
 tempfile = "3"

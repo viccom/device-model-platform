@@ -8,7 +8,7 @@
 
 | 主题 | 决策（why） | 设计（build） | 代码 | 测试 |
 |---|---|---|---|---|
-| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**部分实施**）→ [BusinessProfile/Document V1](decisions/2026-12-23-business-profile-document-v1.md)（**部分实施**）→ [同步消费契约](decisions/2026-12-23-sync-consumer-contract.md)（**部分实施**：rs-iot P0–P3 契约级联调已完成） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**部分实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**部分实施**） | `src/domain/`、`src/store/`、`src/projection/`、`src/api/`（M1–M3 第一切片） | `tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/pg_smoke.rs`；跨仓 rs-iot 投影 golden/status e2e |
+| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**部分实施**）→ [BusinessProfile/Document V1](decisions/2026-12-23-business-profile-document-v1.md)（**部分实施**）→ [同步消费契约](decisions/2026-12-23-sync-consumer-contract.md)（**部分实施**：rs-iot P0–P3 契约级联调与 `dmp-sync` CLI 已完成） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**部分实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**部分实施**） | `src/domain/`、`src/store/`、`src/projection/`、`src/api/`（M1–M3 第一切片）、`crates/dmp-sync/`（同步器 CLI） | `tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/sync_cli_contract.rs`、`crates/dmp-sync/tests/sync_e2e.rs`、`tests/pg_smoke.rs`；跨仓 rs-iot 投影 golden/status e2e |
 
 ## conventions/ — 规范约束（必须遵守）
 
@@ -22,12 +22,12 @@
 |---|---|---|
 | [2026-12-22-platform-scope-identity-versioning.md](decisions/2026-12-22-platform-scope-identity-versioning.md) | 平台定位（型号库非资产库）、身份（`model_code` + 候选键 + OEM 等价，条码不进平台）、版本（发布不可变 + revision 单调 + 硬件 rev 触发）、投影（命名投影 + 确定性编译）、同步契约（权威源）、与 rs-iot 的边界 | **部分实施** |
 | [2026-12-23-business-profile-document-v1.md](decisions/2026-12-23-business-profile-document-v1.md) | BusinessProfile V1 选择语义（模型级、`*`/`tag:`/`semantic:`、未命中严格报错）、`extend` 不覆盖基础语义、投影 `business_profile`/`business_profiles`/`docs` 开关、Document 外链/owner/checksum/ID 规则 | **部分实施** |
-| [2026-12-23-sync-consumer-contract.md](decisions/2026-12-23-sync-consumer-contract.md) | 同步消费契约：hash 校验位置（原始 JSON，rs-iot 不重算）、rs-iot 模型新增 `provenance`/`comm_profiles`/`business_fields`/`semantic`、`sync/adopt` 替换式收编、旧版本回滚行为；P3 已以平台真实 bundle 快照锁定跨仓 golden | **部分实施**（rs-iot 消费侧 P0–P3 契约级已完成；同步器 CLI/RBAC/UI 与真实部署验收待） |
+| [2026-12-23-sync-consumer-contract.md](decisions/2026-12-23-sync-consumer-contract.md) | 同步消费契约：hash 校验位置（原始 JSON，rs-iot 不重算）、rs-iot 模型新增 `provenance`/`comm_profiles`/`business_fields`/`semantic`、`sync/adopt` 替换式收编、旧版本回滚行为、`dmp-sync` 无状态 CLI 与重试语义；P3 已以平台真实 bundle 快照锁定跨仓 golden | **部分实施**（rs-iot 消费侧 P0–P3 契约级与 `dmp-sync` CLI 已完成；RBAC/UI 与真实部署验收待） |
 
 ## designs/ — 设计定稿（怎么做，日期命名）
 
 | 文档 | 说明 | 状态 |
 |---|---|---|
-| [2026-12-23-platform-architecture-design.md](designs/2026-12-23-platform-architecture-design.md) | 详细架构设计 v1.1：数据流（建档发布/bundle 编译/同步/检索/升级退役/数据所有权）、设备模型字段级定义（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document + 校验矩阵 + 数据类型与 OPC UA 映射 + 地址模板）、版本状态机与 content_hash、投影编译、**SQLite + PostgreSQL 双后端（自测以 SQLite 为主）**、技术选型（依赖/配置/错误模型/可观测/测试工具）、同步与检索、REST API、单 crate 分层模块、非功能、测试策略、M1–M3 分期、R1–R8 风险 | **部分实施** |
-| [2026-12-22-platform-architecture.md](designs/2026-12-22-platform-architecture.md) | 架构与路线：领域模型（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document）、版本状态机、投影编译、同步契约（bundle/apply/错误码）、多候选键检索、存储选型（SQLite + PostgreSQL）、API 草案、M0–M3 分期与风险 | **部分实施** |
+| [2026-12-23-platform-architecture-design.md](designs/2026-12-23-platform-architecture-design.md) | 详细架构设计 v1.1：数据流（建档发布/bundle 编译/同步/检索/升级退役/数据所有权）、设备模型字段级定义（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document + 校验矩阵 + 数据类型与 OPC UA 映射 + 地址模板）、版本状态机与 content_hash、投影编译、**SQLite + PostgreSQL 双后端（自测以 SQLite 为主）**、技术选型（依赖/配置/错误模型/可观测/测试工具）、同步与检索、REST API、平台单 crate + `dmp-sync` workspace crate、非功能、测试策略、M1–M3 分期、R1–R8 风险 | **部分实施** |
+| [2026-12-22-platform-architecture.md](designs/2026-12-22-platform-architecture.md) | 架构与路线：领域模型（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document）、版本状态机、投影编译、同步契约（bundle/apply/错误码/`dmp-sync`）、多候选键检索、存储选型（SQLite + PostgreSQL）、API 草案、M0–M3 分期与风险 | **部分实施** |
 

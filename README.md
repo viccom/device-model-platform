@@ -3,7 +3,7 @@
 工业设备模型目录（Rust）：厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影。
 平台是**型号库**，不是设备资产库——一个模型描述一批档案基本相同的设备，设备个体归采集侧（rs-iot / 现场）。
 
-> 状态：M1–M2 已实施；M3 第一切片已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
+> 状态：M1–M2 已实施；M3 第一切片与同步器 CLI 已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、`dmp-sync` 拉取/校验/apply、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
 
 ## 它解决什么
 
@@ -18,6 +18,26 @@ cargo run -j 2 -- --version
 cp config.example.toml config.toml
 cargo run -j 2 -- serve   # REST API：127.0.0.1:20020
 ```
+
+### 同步到本地 rs-iot
+
+`dmp-sync` 是 workspace 内的独立 CLI：拉取平台 bundle，校验 schema、provenance 一致性（`model_id`/projection）与逐模型 `content_hash`，
+再原样 POST 到本地 rs-iot `/api/v1/sync/apply`。它不持有状态，不访问 lux，也不向平台回写。
+
+```bash
+export DMP_SYNC_PLATFORM_URL=https://models.example.com
+export DMP_SYNC_PLATFORM_TOKEN='<platform-token>'
+export DMP_SYNC_RSIOT_TOKEN='<rs-iot JWT>'
+cargo run -j 2 -p dmp-sync -- \
+  --projection rs-iot-edge@3 \
+  --models acme-dtz341@3 \
+  --rsiot-url http://127.0.0.1:8790
+```
+
+- 可选过滤：`--vendor`、`--category`、`--include-retired`；`--models` 支持逗号分隔。
+- 重试：传输错误、408、429、5xx 默认重试 3 次（指数退避）；schema/hash 错误与其它 4xx 立即失败。
+- 成功时 stdout 输出一行 JSON 摘要（`projection/fetched/applied/skipped`）；失败时 stderr 输出 JSON 错误并以非零码退出。
+- 所有参数都有 `DMP_SYNC_*` 环境变量；令牌只从参数/环境变量读取，不写日志。
 
 API 使用 Bearer Token；`/healthz`、`/readyz` 不鉴权。主要入口：
 
