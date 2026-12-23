@@ -1,0 +1,367 @@
+//! 投影求值、规范化 JSON、content_hash 与 bundle 编译。
+
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+
+use crate::domain::{
+    Category, CommProfile, DeviceModel, ModelVersion, Projection, ProjectionRules, TagSelection,
+    TagTemplate, Vendor,
+};
+use crate::error::AppError;
+
+/// 规范化 JSON：对象键字典序、数组保持顺序、无多余空白。
+pub fn canonical_json(value: &Value) -> String {
+    let mut output = String::new();
+    write_canonical(value, &mut output);
+    output
+}
+
+fn write_canonical(value: &Value, output: &mut String) {
+    match value {
+        Value::Null => output.push_str("null"),
+        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
+        Value::Number(value) => output.push_str(&value.to_string()),
+        Value::String(value) => {
+            output.push_str(&serde_json::to_string(value).expect("string json"))
+        }
+        Value::Array(items) => {
+            output.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                write_canonical(item, output);
+            }
+            output.push(']');
+        }
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            output.push('{');
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                output.push_str(&serde_json::to_string(key).expect("key json"));
+                output.push(':');
+                write_canonical(&map[*key], output);
+            }
+            output.push('}');
+        }
+    }
+}
+
+pub fn content_hash(value: &Value) -> String {
+    let canonical = canonical_json(value);
+    let digest = Sha256::digest(canonical.as_bytes());
+    format!("sha256:{}", hex(&digest))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push_str(&format!("{byte:02x}"));
+    }
+    output
+}
+
+/// 编译一个版本为 rs-iot 形态的模型（不含 provenance）。
+pub fn compile_model(
+    model: &DeviceModel,
+    vendor: &Vendor,
+    category: &Category,
+    version: &ModelVersion,
+    projection: &Projection,
+) -> Result<(Value, String), AppError> {
+    if version.status != crate::domain::ModelVersionStatus::Published
+        && version.status != crate::domain::ModelVersionStatus::Retired
+    {
+        return Err(AppError::Immutable(
+            "only published or retired model versions can be compiled".to_string(),
+        ));
+    }
+    if projection.status != crate::domain::ProjectionStatus::Published {
+        return Err(AppError::Immutable(
+            "only published projections can be compiled".to_string(),
+        ));
+    }
+
+    let params: Vec<Value> = version
+        .content
+        .params
+        .iter()
+        .map(|param| Value::String(param.name.clone()))
+        .collect();
+    let tags = project_tags(&version.content.tags, &projection.rules)?;
+    let comm_profiles = project_comm_profiles(&version.content.comm_profiles, &projection.rules);
+
+    let mut object = Map::new();
+    object.insert(
+        "model_id".to_string(),
+        Value::String(format!("{}@{}", model.model_code, version.revision)),
+    );
+    object.insert("vendor".to_string(), Value::String(vendor.name.clone()));
+    object.insert(
+        "model_no".to_string(),
+        Value::String(model.model_no.clone()),
+    );
+    object.insert("category".to_string(), Value::String(category.name.clone()));
+    object.insert("params".to_string(), Value::Array(params));
+    object.insert("tags".to_string(), Value::Array(tags));
+    object.insert("comm_profiles".to_string(), Value::Array(comm_profiles));
+    let value = Value::Object(object);
+    let hash = content_hash(&value);
+    Ok((value, hash))
+}
+
+fn project_tags(tags: &[TagTemplate], rules: &ProjectionRules) -> Result<Vec<Value>, AppError> {
+    let selected: Option<Vec<&str>> = match &rules.include().tags {
+        TagSelection::All(_) => None,
+        TagSelection::List(values) => Some(values.iter().map(String::as_str).collect()),
+    };
+    let mut result = Vec::new();
+    for tag in tags {
+        if let Some(selected) = &selected {
+            let included = selected.iter().any(|selector| {
+                *selector == "*"
+                    || *selector == tag.name
+                    || tag
+                        .semantic
+                        .as_deref()
+                        .is_some_and(|semantic| semantic == *selector)
+            });
+            if !included {
+                continue;
+            }
+        }
+        let mut object = Map::new();
+        for field in &rules.include().tag_fields {
+            match field.as_str() {
+                "name" => insert_string(&mut object, "name", &tag.name),
+                "semantic" => {
+                    insert_optional_string(&mut object, "semantic", tag.semantic.as_deref())
+                }
+                "data_type" => insert_string(&mut object, "data_type", &tag.data_type),
+                "unit" => insert_optional_string(&mut object, "unit", tag.unit.as_deref()),
+                "rw" => insert_string(&mut object, "rw", tag.rw.as_str()),
+                "addr_template" => {
+                    insert_optional_string(&mut object, "addr", tag.addr_template.as_deref())
+                }
+                "props" => {
+                    if tag.props.history || tag.props.deadband.is_some() {
+                        object.insert(
+                            "props".to_string(),
+                            serde_json::to_value(&tag.props).map_err(|error| {
+                                AppError::Internal(format!("encode tag props: {error}"))
+                            })?,
+                        );
+                    }
+                }
+                "desc" => insert_optional_string(&mut object, "desc", tag.desc.as_deref()),
+                _ => {}
+            }
+        }
+        for (key, value) in &tag.extensions {
+            if extension_selected(&rules.include().extensions, key) {
+                object.insert(key.clone(), value.clone());
+            }
+        }
+        result.push(Value::Object(object));
+    }
+    Ok(result)
+}
+
+fn project_comm_profiles(profiles: &[CommProfile], rules: &ProjectionRules) -> Vec<Value> {
+    let selected: Option<Vec<&str>> = match &rules.include().comm_profiles {
+        crate::domain::projection::CommSelection::All(_) => None,
+        crate::domain::projection::CommSelection::List(values) => {
+            Some(values.iter().map(String::as_str).collect())
+        }
+    };
+    profiles
+        .iter()
+        .filter(|profile| {
+            selected
+                .as_ref()
+                .is_none_or(|selected| selected.contains(&profile.profile_id.as_str()))
+        })
+        .filter_map(|profile| serde_json::to_value(profile).ok())
+        .collect()
+}
+
+fn extension_selected(patterns: &[String], key: &str) -> bool {
+    patterns.iter().any(|pattern| {
+        pattern == "x_*"
+            || pattern == key
+            || pattern
+                .strip_suffix('*')
+                .is_some_and(|prefix| key.starts_with(prefix))
+    })
+}
+
+fn insert_string(object: &mut Map<String, Value>, key: &str, value: &str) {
+    object.insert(key.to_string(), Value::String(value.to_string()));
+}
+
+fn insert_optional_string(object: &mut Map<String, Value>, key: &str, value: Option<&str>) {
+    if let Some(value) = value {
+        object.insert(key.to_string(), Value::String(value.to_string()));
+    }
+}
+
+/// 编译一个或多个模型到 bundle envelope。`generated_at` 由调用方提供以保持可测试性。
+pub fn compile_bundle(
+    projection: &Projection,
+    entries: &[(DeviceModel, Vendor, Category, ModelVersion)],
+    generated_at: i64,
+) -> Result<(Value, Vec<(String, String)>), AppError> {
+    let mut models = Vec::with_capacity(entries.len());
+    let mut hashes = Vec::with_capacity(entries.len());
+    for (model, vendor, category, version) in entries {
+        let (compiled, hash) = compile_model(model, vendor, category, version, projection)?;
+        let mut with_provenance = compiled.clone();
+        let object = with_provenance
+            .as_object_mut()
+            .ok_or_else(|| AppError::Internal("compiled model is not an object".to_string()))?;
+        object.insert(
+            "provenance".to_string(),
+            json!({
+                "source": "platform",
+                "source_id": model.model_code,
+                "source_version": version.label.clone().unwrap_or_else(|| version.revision.to_string()),
+                "source_revision": version.revision,
+                "projection": format!("{}@{}", projection.name, projection.version),
+                "synced_at": generated_at,
+                "content_hash": hash,
+            }),
+        );
+        hashes.push((format!("{}@{}", model.model_code, version.revision), hash));
+        models.push(with_provenance);
+    }
+    let envelope = json!({
+        "schema": projection.output_schema,
+        "projection": format!("{}@{}", projection.name, projection.version),
+        "generated_at": generated_at,
+        "models": models,
+    });
+    Ok((envelope, hashes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::*;
+    use std::collections::BTreeMap;
+
+    fn version() -> ModelVersion {
+        ModelVersion {
+            model_code: "acme-dtz341".to_string(),
+            revision: 3,
+            label: Some("2024 年款".to_string()),
+            status: ModelVersionStatus::Published,
+            hardware_rev: None,
+            firmware_range: None,
+            compat: None,
+            content: VersionContent {
+                params: vec![VersionParam {
+                    name: "base".to_string(),
+                    desc: None,
+                    required: true,
+                    example: Some("100".to_string()),
+                }],
+                tags: vec![TagTemplate {
+                    name: "ua".to_string(),
+                    semantic: Some("meter.voltage_a".to_string()),
+                    data_type: "f32".to_string(),
+                    unit: Some("V".to_string()),
+                    rw: TagRw::R,
+                    addr_template: Some("holding:{base}:f32".to_string()),
+                    props: TagProps {
+                        history: true,
+                        deadband: Some(0.5),
+                    },
+                    desc: None,
+                    extensions: BTreeMap::from([("x_scale".to_string(), json!(0.1))]),
+                }],
+                comm_profiles: Vec::new(),
+            },
+            content_hash: Some("sha256:unused".to_string()),
+            edit_version: 1,
+            created_at: 1,
+            updated_at: 1,
+            published_at: Some(1),
+            retired_at: None,
+        }
+    }
+
+    #[test]
+    fn canonical_json_sorts_keys_and_preserves_arrays() {
+        let value = json!({"b": 1, "a": [2, {"d": 4, "c": 3}]});
+        assert_eq!(canonical_json(&value), r#"{"a":[2,{"c":3,"d":4}],"b":1}"#);
+    }
+
+    #[test]
+    fn content_hash_is_deterministic() {
+        let value = json!({"a": 1, "b": 2});
+        assert_eq!(content_hash(&value), content_hash(&json!({"b": 2, "a": 1})));
+        assert!(content_hash(&value).starts_with("sha256:"));
+    }
+
+    #[test]
+    fn compile_projects_tag_and_renames_addr() {
+        let version = version();
+        let model = DeviceModel {
+            model_code: "acme-dtz341".to_string(),
+            vendor_id: "acme".to_string(),
+            category_id: "meter".to_string(),
+            model_no: "DTZ341".to_string(),
+            name: None,
+            desc: None,
+            identifiers: Vec::new(),
+            aliases: Vec::new(),
+            oem_equivalents: Vec::new(),
+            doc_refs: Vec::new(),
+            status: ModelStatus::Active,
+            extensions: BTreeMap::new(),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let vendor = Vendor {
+            vendor_id: "acme".to_string(),
+            name: "ACME".to_string(),
+            aliases: Vec::new(),
+            desc: None,
+            extensions: BTreeMap::new(),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let category = Category {
+            category_id: "meter".to_string(),
+            parent_id: None,
+            name: "电表".to_string(),
+            desc: None,
+            semantic_tags: Vec::new(),
+            extensions: BTreeMap::new(),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let projection = Projection {
+            name: "rs-iot-edge".to_string(),
+            version: 3,
+            output_schema: 1,
+            rules: ProjectionRules::default(),
+            status: ProjectionStatus::Published,
+            content_hash: None,
+            edit_version: 1,
+            created_at: 1,
+            updated_at: 1,
+            published_at: Some(1),
+        };
+        let (compiled, hash) =
+            compile_model(&model, &vendor, &category, &version, &projection).expect("compile");
+        assert_eq!(compiled["model_id"], "acme-dtz341@3");
+        assert_eq!(compiled["tags"][0]["addr"], "holding:{base}:f32");
+        assert_eq!(compiled["tags"][0]["x_scale"], 0.1);
+        assert_eq!(hash, content_hash(&compiled));
+    }
+}

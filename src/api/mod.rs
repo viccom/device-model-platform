@@ -5,8 +5,11 @@ mod categories;
 mod dto;
 mod models;
 mod precondition;
+mod projections;
 mod search;
+mod sync;
 mod vendors;
+mod versions;
 
 use std::sync::Arc;
 
@@ -27,8 +30,9 @@ use crate::store::Db;
 
 pub use dto::{
     CategoryNode, CategoryTreeResponse, CreateCategoryRequest, CreateModelRequest,
-    CreateVendorRequest, ListResponse, ModelListQuery, PatchCategoryRequest, PatchModelRequest,
-    PatchVendorRequest, SearchQuery, VendorListQuery,
+    CreateProjectionRequest, CreateVendorRequest, CreateVersionRequest, ListResponse,
+    ModelListQuery, PatchCategoryRequest, PatchModelRequest, PatchVendorRequest,
+    PatchVersionRequest, SearchQuery, VendorListQuery,
 };
 
 /// 请求处理共享状态。
@@ -44,6 +48,9 @@ pub fn router(state: AppState) -> Router {
         .merge(vendors::router())
         .merge(categories::router())
         .merge(models::router())
+        .merge(versions::router())
+        .merge(projections::router())
+        .merge(sync::router())
         .merge(search::router())
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),

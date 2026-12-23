@@ -1,6 +1,6 @@
 # device-model-platform — 项目规则（Codex）
 
-> 状态：M1 已实施（目录 CRUD + 候选键检索 + Token API + 双后端基础；M2–M3 待实施）。
+> 状态：M1–M2 已实施（目录 CRUD + 候选键检索 + 版本生命周期 + 投影/bundle + 双后端基础；M3 待实施）。
 > 本文件是项目级硬约束；`docs/` 是设计与决策说明。冲突时以本文件、`docs/decisions/` 与 `docs/designs/` 为准。
 > 工程纪律沿用 rs-iot 仓库（cargo `-j 2`、文档宪法、TDD、证据三态）；本文只写本仓特有事实。
 
@@ -92,5 +92,5 @@ just check        # 以上全部
 
 ## 11. 当前下一步
 
-M1 已完成：Vendor/Category/DeviceModel CRUD、候选键/别名/OEM 检索、Bearer Token、审计、SQLite 全门禁与 PostgreSQL 可选冒烟。下一步 M2：ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle 端点、地址校验器。
+M1–M2 已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验。下一步 M3：BusinessProfile、同步器与 rs-iot 联调、RBAC/OIDC、管理 UI。
 

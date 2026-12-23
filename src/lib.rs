@@ -7,6 +7,7 @@ pub mod api;
 pub mod config;
 pub mod domain;
 pub mod error;
+pub mod projection;
 pub mod store;
 
 /// 包版本（来自 Cargo.toml）。

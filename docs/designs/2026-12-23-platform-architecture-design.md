@@ -1,11 +1,11 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：partially-implemented（M1 已落地；M2–M3 待实施）
+> **状态**：partially-implemented（M1–M2 已落地；M3 待实施）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成 M1：配置/双后端连接与迁移、Vendor/Category/DeviceModel CRUD、候选键/别名/OEM 检索、Bearer Token、健康检查、审计基本盘；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
-> **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/api/`、`src/main.rs`
-> **测试**：`tests/api_e2e.rs`（SQLite API e2e + 检索 golden）、`tests/m1_regressions.rs`（候选键/ETag/批量读取/模糊检索/品类树/OEM 批量回归）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）；M2 起新增 `src/projection/`（拟建）与版本生命周期测试
-> **遗留**：M2（ModelVersion 生命周期、content hash、Projection/bundle、地址校验器）、M3（BusinessProfile、同步器联调、RBAC/OIDC、管理 UI）
+> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
+> **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`
+> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
+> **遗留**：M3（BusinessProfile、同步器与 rs-iot 联调、RBAC/OIDC、管理 UI）
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）
 > **总览与契约**：[2026-12-22-platform-architecture.md](2026-12-22-platform-architecture.md)（同步契约 §四 的权威源）
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -472,7 +472,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 
 ### 6.4 修订（新版本）
 
-- `POST /models/{code}/versions` 可带 `from_revision`：复制旧版本 content 生成新 draft（revision+1），可改 label/compat。
+- `POST /models/{code}/versions` 可带 `from_revision`：复制旧版本 content 生成新 draft（revision+1），可改 label/compat；`from_revision` 与 `content` 互斥。
 - 旧版本保持可读、可被设备继续 pin；升级由消费方显式选择。
 
 ## 7. 投影与编译
@@ -702,7 +702,7 @@ format = "text"                    # text | json
 | GET/PATCH | `/api/v1/models/{model_code}` | 详情 / 改元数据（`model_code` 不可改） |
 | GET | `/api/v1/models/{model_code}/versions` | 版本列表 |
 | POST | `/api/v1/models/{model_code}/versions` | 建 draft（可带 `from_revision`） |
-| GET/PUT | `/api/v1/models/{model_code}/versions/{revision}` | 版本详情 / 改 draft（`If-Match`） |
+| GET/PATCH/PUT | `/api/v1/models/{model_code}/versions/{revision}` | 版本详情 / 改 draft（`If-Match`） |
 | POST | `/api/v1/models/{model_code}/versions/{revision}/publish` | 发布（冻结 + hash） |
 | POST | `/api/v1/models/{model_code}/versions/{revision}/retire` | 退役 |
 | GET/POST | `/api/v1/projections` | 投影清单 / 定义 |
@@ -741,13 +741,13 @@ src/
     mod.rs db.rs audit.rs vendor.rs category.rs model.rs search.rs
   api/               axum 路由、DTO、鉴权、健康检查
     mod.rs auth.rs dto.rs vendors.rs categories.rs models.rs search.rs
-  projection/        M2 拟建：投影求值、规范化 JSON、content_hash
+  projection/        投影求值、规范化 JSON、content_hash、bundle 编译
 migrations/
   sqlite/            0001_init.sql
   postgres/          0001_init.sql
 ```
 
-依赖方向：`api → domain/store`；`store → domain`；M2 起 `projection → domain`；`domain` 不依赖任何下层。禁止反向依赖。
+依赖方向：`api → domain/store`；`store → domain`；`projection → domain`；`domain` 不依赖任何下层。禁止反向依赖。
 
 ## 14. 非功能设计
 

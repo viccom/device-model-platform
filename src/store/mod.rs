@@ -2,8 +2,10 @@ pub mod audit;
 pub mod category;
 pub mod db;
 pub mod model;
+pub mod projection;
 pub mod search;
 pub mod vendor;
+pub mod version;
 
 pub use db::{Db, Tx};
 

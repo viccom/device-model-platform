@@ -1,0 +1,238 @@
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::AppError;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ProjectionRules {
+    Wrapped { include: ProjectionInclude },
+    Flat(ProjectionInclude),
+}
+
+impl ProjectionRules {
+    pub fn include(&self) -> &ProjectionInclude {
+        match self {
+            Self::Wrapped { include } => include,
+            Self::Flat(include) => include,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectionInclude {
+    #[serde(default = "default_tags")]
+    pub tags: TagSelection,
+    #[serde(default = "default_tag_fields")]
+    pub tag_fields: Vec<String>,
+    #[serde(default = "default_extensions")]
+    pub extensions: Vec<String>,
+    #[serde(default = "default_comm_profiles")]
+    pub comm_profiles: CommSelection,
+    #[serde(default)]
+    pub business_profiles: bool,
+    #[serde(default)]
+    pub docs: bool,
+}
+
+impl Default for ProjectionInclude {
+    fn default() -> Self {
+        Self {
+            tags: default_tags(),
+            tag_fields: default_tag_fields(),
+            extensions: default_extensions(),
+            comm_profiles: default_comm_profiles(),
+            business_profiles: false,
+            docs: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TagSelection {
+    All(String),
+    List(Vec<String>),
+}
+
+impl Default for TagSelection {
+    fn default() -> Self {
+        default_tags()
+    }
+}
+
+impl TagSelection {
+    pub fn is_all(&self) -> bool {
+        matches!(self, Self::All(value) if value == "all")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CommSelection {
+    All(String),
+    List(Vec<String>),
+}
+
+impl Default for CommSelection {
+    fn default() -> Self {
+        default_comm_profiles()
+    }
+}
+
+impl CommSelection {
+    pub fn is_all(&self) -> bool {
+        matches!(self, Self::All(value) if value == "all")
+    }
+}
+
+fn default_tags() -> TagSelection {
+    TagSelection::All("all".to_string())
+}
+
+fn default_tag_fields() -> Vec<String> {
+    vec![
+        "name".to_string(),
+        "semantic".to_string(),
+        "data_type".to_string(),
+        "unit".to_string(),
+        "rw".to_string(),
+        "addr_template".to_string(),
+        "props".to_string(),
+        "desc".to_string(),
+    ]
+}
+
+fn default_extensions() -> Vec<String> {
+    vec!["x_*".to_string()]
+}
+
+fn default_comm_profiles() -> CommSelection {
+    CommSelection::All("all".to_string())
+}
+
+impl Default for ProjectionRules {
+    fn default() -> Self {
+        Self::Wrapped {
+            include: ProjectionInclude::default(),
+        }
+    }
+}
+
+impl ProjectionRules {
+    pub fn validate(&self) -> Result<(), AppError> {
+        let include = self.include();
+        if let TagSelection::All(value) = &include.tags {
+            if value != "all" {
+                return Err(AppError::validation(
+                    "rules.tags",
+                    "string form must be \"all\"",
+                ));
+            }
+        }
+        if let CommSelection::All(value) = &include.comm_profiles {
+            if value != "all" {
+                return Err(AppError::validation(
+                    "rules.comm_profiles",
+                    "string form must be \"all\"",
+                ));
+            }
+        }
+        let allowed = [
+            "name",
+            "semantic",
+            "data_type",
+            "unit",
+            "rw",
+            "addr_template",
+            "props",
+            "desc",
+        ];
+        let mut seen = HashSet::new();
+        for field in &include.tag_fields {
+            if !allowed.contains(&field.as_str()) {
+                return Err(AppError::validation(
+                    "rules.tag_fields",
+                    format!("unsupported tag field {field:?}"),
+                ));
+            }
+            if !seen.insert(field.as_str()) {
+                return Err(AppError::validation(
+                    "rules.tag_fields",
+                    format!("duplicate tag field {field:?}"),
+                ));
+            }
+        }
+        for pattern in &include.extensions {
+            if !pattern.starts_with("x_") || !pattern.ends_with('*') && pattern.len() <= 2 {
+                return Err(AppError::validation(
+                    "rules.extensions",
+                    format!("extension selector {pattern:?} must start with x_"),
+                ));
+            }
+        }
+        if include.docs || include.business_profiles {
+            return Err(AppError::validation(
+                "rules",
+                "M2 projections must not include docs or business_profiles",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Projection {
+    pub name: String,
+    pub version: u64,
+    pub output_schema: u32,
+    pub rules: ProjectionRules,
+    pub status: ProjectionStatus,
+    #[serde(default)]
+    pub content_hash: Option<String>,
+    #[serde(default)]
+    pub edit_version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub published_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectionStatus {
+    #[default]
+    Draft,
+    Published,
+}
+
+impl ProjectionStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Published => "published",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "draft" => Some(Self::Draft),
+            "published" => Some(Self::Published),
+            _ => None,
+        }
+    }
+}
+
+impl Projection {
+    pub fn validate(&self) -> Result<(), AppError> {
+        crate::domain::validate::validate_slug("name", &self.name)?;
+        if self.version == 0 {
+            return Err(AppError::validation("version", "must be >= 1"));
+        }
+        if self.output_schema == 0 {
+            return Err(AppError::validation("output_schema", "must be >= 1"));
+        }
+        self.rules.validate()
+    }
+}

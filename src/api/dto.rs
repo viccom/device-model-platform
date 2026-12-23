@@ -1,7 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::domain::{
-    Category, DeviceModel, Extensions, ModelIdentifier, ModelStatus, SemanticTag, Vendor,
+    Category, Compat, DeviceModel, Extensions, ModelIdentifier, ModelStatus, ProjectionRules,
+    SemanticTag, Vendor, VersionContent,
 };
 
 #[derive(Debug, Deserialize)]
@@ -297,4 +298,86 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateVersionRequest {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub hardware_rev: Option<String>,
+    #[serde(default)]
+    pub firmware_range: Option<String>,
+    #[serde(default)]
+    pub compat: Option<Compat>,
+    #[serde(default)]
+    pub from_revision: Option<u64>,
+    #[serde(default)]
+    #[serde(alias = "content_json")]
+    pub content: Option<VersionContent>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchVersionRequest {
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub label: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub hardware_rev: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub firmware_range: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub compat: Option<Option<Compat>>,
+    #[serde(default)]
+    #[serde(alias = "content_json")]
+    pub content: Option<VersionContent>,
+}
+
+impl PatchVersionRequest {
+    pub fn apply_to(self, version: &mut crate::domain::ModelVersion) {
+        if let Some(label) = self.label {
+            version.label = label;
+        }
+        if let Some(hardware_rev) = self.hardware_rev {
+            version.hardware_rev = hardware_rev;
+        }
+        if let Some(firmware_range) = self.firmware_range {
+            version.firmware_range = firmware_range;
+        }
+        if let Some(compat) = self.compat {
+            version.compat = compat;
+        }
+        if let Some(content) = self.content {
+            version.content = content;
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VersionListQuery {
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateProjectionRequest {
+    pub name: String,
+    pub version: u64,
+    pub output_schema: u32,
+    #[serde(default)]
+    pub rules: ProjectionRules,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BundleQuery {
+    pub projection: String,
+    #[serde(default)]
+    pub models: Option<String>,
+    #[serde(default)]
+    pub vendor: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub include_retired: Option<bool>,
 }

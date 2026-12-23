@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::domain::search::{MatchedOn, SearchCandidate, SearchResponse};
 use crate::domain::{like_contains, normalize_key, ModelStatus};
 use crate::error::AppError;
-use crate::store::{compact_sql, db_fetch_all, Db};
+use crate::store::{compact_sql, db_fetch_all, version, Db};
 
 const SELECT: &str = "SELECT m.model_code, m.vendor_id, v.name AS vendor_name, m.model_no, m.name, m.status FROM device_models m JOIN vendors v ON v.vendor_id = m.vendor_id";
 const FILTERS: &str = " AND (CAST($2 AS TEXT) IS NULL OR m.vendor_id = $2) AND (CAST($3 AS TEXT) IS NULL OR m.category_id = $3)";
@@ -111,6 +111,12 @@ pub async fn search(
 
     let total = candidates.len();
     let mut result: Vec<SearchCandidate> = candidates.into_values().collect();
+    if !result.is_empty() {
+        let latest = version::latest_published_map(db).await?;
+        for candidate in &mut result {
+            candidate.latest_published_revision = latest.get(&candidate.model_code).copied();
+        }
+    }
     result.sort_by(|left, right| {
         right
             .score

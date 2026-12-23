@@ -8,7 +8,7 @@
 
 | 主题 | 决策（why） | 设计（build） | 代码 | 测试 |
 |---|---|---|---|---|
-| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**部分实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**部分实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**部分实施**） | `src/domain/`、`src/store/`、`src/api/`（M1）；版本/投影 M2 拟建 | `tests/api_e2e.rs`、`tests/pg_smoke.rs` |
+| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**部分实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**部分实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**部分实施**） | `src/domain/`、`src/store/`、`src/projection/`、`src/api/`（M1–M2） | `tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/pg_smoke.rs` |
 
 ## conventions/ — 规范约束（必须遵守）
 
