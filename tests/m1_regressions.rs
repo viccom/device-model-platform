@@ -21,10 +21,10 @@ async fn create_base(app: &TestApp) {
     assert_eq!(status, StatusCode::CREATED);
 }
 
-/// `identifiers` / `aliases` / `oem_equivalents` 的唯一权威是规范化子表；设备模型行上的
-/// 同名 `*_json` 列是历史遗留，不得再双写（否则同一份事实有两个出生地）。
+/// `identifiers` / `aliases` / `oem_equivalents` 的唯一权威是规范化子表；
+/// 设备模型行上的同名 `*_json` 列已由迁移 0007 删除，结构上杜绝双写。
 #[tokio::test]
-async fn model_row_does_not_duplicate_child_rows_in_json_columns() {
+async fn model_row_has_no_legacy_json_columns() {
     let app = TestApp::new().await;
     create_base(&app).await;
     let (status, body) = app
@@ -46,14 +46,17 @@ async fn model_row_does_not_duplicate_child_rows_in_json_columns() {
 
     match &app.db {
         device_model_platform::store::Db::Sqlite(pool) => {
-            let row: (String, String, String) = sqlx::query_as(
-                "SELECT identifiers_json, aliases_json, oem_json FROM device_models WHERE model_code = $1",
-            )
-            .bind("acme-dup")
-            .fetch_one(pool)
-            .await
-            .expect("model row");
-            assert_eq!(row, ("[]".to_string(), "[]".to_string(), "[]".to_string()));
+            let columns: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM pragma_table_info('device_models')")
+                    .fetch_all(pool)
+                    .await
+                    .expect("table info");
+            for legacy in ["identifiers_json", "aliases_json", "oem_json"] {
+                assert!(
+                    !columns.iter().any(|column| column == legacy),
+                    "legacy column {legacy} must be dropped"
+                );
+            }
         }
         device_model_platform::store::Db::Postgres(_) => {
             panic!("this regression runs on the sqlite test face")

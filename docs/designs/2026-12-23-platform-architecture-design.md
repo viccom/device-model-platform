@@ -573,7 +573,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 |---|---|---|---|
 | `vendors` | `vendor_id` | name, aliases_json, desc, extensions_json, edit_version, timestamps | pk |
 | `categories` | `category_id` | parent_id, name, desc, semantic_tags_json, extensions_json, edit_version, timestamps | parent FK；`(parent_id, name)` 索引 |
-| `device_models` | `model_code` | vendor_id, category_id, model_no, name, desc, identifiers_json, aliases_json, oem_json, status, extensions_json, edit_version, timestamps | `UNIQUE(vendor_id, model_no)`；`idx(vendor_id)`、`idx(category_id)` |
+| `device_models` | `model_code` | vendor_id, category_id, model_no, name, desc, doc_refs_json, status, extensions_json, edit_version, timestamps；identifiers / aliases / oem 在规范化子表 | `UNIQUE(vendor_id, model_no)`；`idx(vendor_id)`、`idx(category_id)` |
 | `model_identifiers` | `id` | model_code, scheme, issuer, value_norm, note | `UNIQUE(scheme, issuer, value_norm)`；`idx(value_norm)` |
 | `model_aliases` | `(alias_norm, model_code)` | model_code, alias_norm | `UNIQUE(alias_norm, model_code)`；`idx(model_code)` |
 | `model_versions` | `(model_code, revision)` | label, status, hardware_rev, firmware_range, compat_json, content_json (TEXT), content_hash, edit_version, timestamps | `idx(model_code, status)`；`UNIQUE(model_code, revision)` |
