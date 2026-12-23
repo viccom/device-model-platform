@@ -122,6 +122,39 @@ pub async fn list(
         .collect()
 }
 
+/// 一次查询批量读取多个型号的已发布 profile，供 bundle 编译避免 N+1。
+pub async fn list_published_by_model(
+    db: &Db,
+    model_codes: &[String],
+) -> Result<Vec<BusinessProfile>, AppError> {
+    if model_codes.is_empty() {
+        return Ok(Vec::new());
+    }
+    macro_rules! query_models {
+        ($database:ty, $pool:expr) => {{
+            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+            builder.push(" WHERE status = 'published' AND model_code IN (");
+            let mut separated = builder.separated(", ");
+            for code in model_codes {
+                separated.push_bind(code.as_str());
+            }
+            builder.push(") ORDER BY model_code, profile_id");
+            builder
+                .build_query_as::<BusinessProfileRow>()
+                .fetch_all($pool)
+                .await
+                .map_err(AppError::from)
+        }};
+    }
+    let rows: Vec<BusinessProfileRow> = match db {
+        Db::Sqlite(pool) => query_models!(sqlx::Sqlite, pool),
+        Db::Postgres(pool) => query_models!(sqlx::Postgres, pool),
+    }?;
+    rows.into_iter()
+        .map(|row| from_row(row).map(|(profile, _)| profile))
+        .collect()
+}
+
 pub async fn update_draft(
     db: &Db,
     profile: &BusinessProfile,
@@ -200,6 +233,51 @@ pub async fn publish(
         "business_profile",
         &format!("{model_code}:{profile_id}"),
         serde_json::json!({"published_at": now}),
+    )
+    .await?;
+    tx.commit().await
+}
+
+pub async fn delete_draft(
+    db: &Db,
+    model_code: &str,
+    profile_id: &str,
+    expected_version: i64,
+    actor: &str,
+) -> Result<(), AppError> {
+    let mut tx = db.begin_write().await?;
+    let sql = format!("{SELECT} WHERE model_code = $1 AND profile_id = $2");
+    let row: Option<BusinessProfileRow> =
+        tx_fetch_optional!(&mut tx, &sql, model_code, profile_id)?;
+    let Some(row) = row else {
+        return Err(AppError::NotFound);
+    };
+    let (profile, edit_version) = from_row(row)?;
+    if profile.status != BusinessProfileStatus::Draft {
+        return Err(AppError::Immutable(
+            "only draft business profiles can be deleted".to_string(),
+        ));
+    }
+    if edit_version != expected_version {
+        return Err(AppError::PreconditionFailed);
+    }
+    let rows = tx_execute!(
+        &mut tx,
+        "DELETE FROM business_profiles WHERE model_code = $1 AND profile_id = $2 AND status = 'draft' AND edit_version = $3",
+        model_code,
+        profile_id,
+        expected_version
+    )?;
+    if rows == 0 {
+        return Err(AppError::PreconditionFailed);
+    }
+    audit::log_tx(
+        &mut tx,
+        actor,
+        "business_profile.delete",
+        "business_profile",
+        &format!("{model_code}:{profile_id}"),
+        serde_json::json!({"edit_version": expected_version}),
     )
     .await?;
     tx.commit().await

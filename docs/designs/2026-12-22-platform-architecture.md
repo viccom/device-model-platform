@@ -89,7 +89,7 @@ draft ──publish──> published ──retire──> retired
 ### 4.2 平台义务
 
 1. **版本单调**：同一 `source_id` 的 `revision` 只增不减、永不复用。
-2. **发布后不可变**：同一 `revision` 的模型 JSON 逐字节稳定；消费方以 `content_hash` 复核，冲突即拒绝。
+2. **发布后不可变**：同一 `revision` 的模型 JSON 逐字节稳定；消费方以 `content_hash` 复核，冲突即拒绝。`content_hash` 只覆盖模型不可变核心；资料 / profile 定义等可变信息作为 envelope `attachments` sidecar 下发，不进入模型 JSON 或 hash。
 3. **投影裁剪**：按 §三规则，不下发文档 / 业务扩展 / 条码规则 / 品类树。
 4. **`model_id` 形态**：`<model_code>@<revision>`；`model_code` 必须 slug 化（不能含 `.`，因消费方 `valid_id` 禁 `.`）。
 
@@ -100,6 +100,26 @@ draft ──publish──> published ──retire──> retired
 | `immutability_violation` | 同 revision 内容与已存不一致（409） |
 | `local_collision` | 目标 id 已被消费方本地记录占用，需显式 adopt（409） |
 | `platform_managed` | 消费方试图直接改 / 删平台托管记录（409） |
+
+### 4.4 envelope attachments（可选）
+
+```json
+{
+  "schema": 1,
+  "projection": "rs-iot-edge@3",
+  "generated_at": 1734835200,
+  "models": [ /* 模型不可变核心 + provenance */ ],
+  "attachments": {
+    "acme-dtz341@3": {
+      "business_profiles": [ { "profile_id": "billing", "name": "计费子集", "select": ["tag:ua"], "extend": [], "status": "published" } ],
+      "documents": [ { "doc_id": "doc-...", "owner_type": "model", "owner_id": "acme-dtz341", "doc_type": "manual", "title": "手册", "uri": "https://..." } ]
+    }
+  }
+}
+```
+
+- `attachments` 只在投影显式打开 `embed_business_profiles` / `embed_documents` 时出现；为空时省略。
+- attachments 不参与 `content_hash`：资料可 PATCH/DELETE、profile 集合可增长，若进入 hash 会让同一 `model@rev` 的 hash 漂移并触发消费方 `immutability_violation`。
 
 ## 五、检索（定位模型）
 

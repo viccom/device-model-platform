@@ -90,13 +90,7 @@ pub struct Document {
 
 impl Document {
     pub fn validate(&self) -> Result<(), AppError> {
-        validate_name("doc_id", &self.doc_id, 128)?;
-        if self.doc_id.chars().any(char::is_whitespace) {
-            return Err(AppError::validation(
-                "doc_id",
-                "must not contain whitespace",
-            ));
-        }
+        validate_doc_id(&self.doc_id)?;
         self.validate_owner()?;
         validate_name("title", &self.title, 256)?;
         if let Some(version) = &self.version {
@@ -146,6 +140,26 @@ impl Document {
     }
 }
 
+fn validate_doc_id(value: &str) -> Result<(), AppError> {
+    let valid = !value.is_empty()
+        && value.len() <= 128
+        && value
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_ascii_alphanumeric())
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | ':' | '-')
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(AppError::validation(
+            "doc_id",
+            "must match ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+        ))
+    }
+}
+
 fn validate_lang(value: &str) -> Result<(), AppError> {
     let mut parts = value.split('-');
     let Some(first) = parts.next() else {
@@ -179,10 +193,18 @@ fn validate_uri(value: &str) -> Result<(), AppError> {
         return Err(AppError::validation("uri", "invalid URI"));
     }
     let lower = value.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
-        return Ok(());
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .ok_or_else(|| AppError::validation("uri", "must use http:// or https://"))?;
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if host_end == 0 {
+        return Err(AppError::validation("uri", "must include a host"));
     }
-    Err(AppError::validation("uri", "must use http:// or https://"))
+    if rest[..host_end].contains('@') {
+        return Err(AppError::validation("uri", "must not include userinfo"));
+    }
+    Ok(())
 }
 
 fn validate_checksum(value: &str) -> Result<(), AppError> {

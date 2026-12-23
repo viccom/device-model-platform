@@ -294,10 +294,12 @@ async fn projection_bundle_is_deterministic_golden() {
         .await;
     assert_eq!(status, StatusCode::OK);
 
-    let (status, bundle) = app
-        .get("/api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@1")
-        .await;
+    let url = "/api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@1";
+    let (status, first) = app.get(url).await;
     assert_eq!(status, StatusCode::OK);
+    let (status, second) = app.get(url).await;
+    assert_eq!(status, StatusCode::OK);
+    let bundle = &first;
     assert_eq!(bundle["schema"], 1);
     assert_eq!(bundle["projection"], "rs-iot-edge@3");
     assert_eq!(bundle["models"][0]["model_id"], "acme-dtz341@1");
@@ -317,6 +319,23 @@ async fn projection_bundle_is_deterministic_golden() {
         "rs-iot-edge@3"
     );
 
+    let strip_volatile = |mut value: serde_json::Value| {
+        value
+            .as_object_mut()
+            .expect("envelope")
+            .remove("generated_at");
+        for model in value["models"].as_array_mut().expect("models") {
+            let provenance = model["provenance"].as_object_mut().expect("provenance");
+            provenance.remove("synced_at");
+        }
+        value
+    };
+    assert_eq!(
+        strip_volatile(first.clone()),
+        strip_volatile(second.clone()),
+        "bundle must be byte-stable across calls"
+    );
+
     let mut without_time = bundle.clone();
     without_time
         .as_object_mut()
@@ -328,6 +347,254 @@ async fn projection_bundle_is_deterministic_golden() {
         .remove("provenance");
     let hash = device_model_platform::projection::content_hash(&without_time["models"][0]);
     assert_eq!(bundle["models"][0]["provenance"]["content_hash"], hash);
+    assert_eq!(
+        hash, "sha256:c66e8c0315c8a6360cef0bf7f1041c6980722a395d72e7dcc7a769418a2758db",
+        "golden hash changed; update intentionally with a contract review"
+    );
+}
+
+#[tokio::test]
+async fn concurrent_publish_has_exactly_one_winner() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"content": content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let url = "/api/v1/models/acme-dtz341/versions/1/publish";
+    let (first, second) = tokio::join!(
+        app.post(url, serde_json::json!({})),
+        app.post(url, serde_json::json!({}))
+    );
+    let statuses = [first.0, second.0];
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|status| **status == StatusCode::OK)
+            .count(),
+        1,
+        "exactly one publish must win: {statuses:?}"
+    );
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|status| **status == StatusCode::CONFLICT)
+            .count(),
+        1,
+        "the loser must get 409: {statuses:?}"
+    );
+    let (status, version) = app.get("/api/v1/models/acme-dtz341/versions/1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(version["status"], "published");
+    assert!(version["content_hash"]
+        .as_str()
+        .is_some_and(|hash| hash.starts_with("sha256:")));
+}
+
+#[tokio::test]
+async fn draft_version_can_be_deleted_and_revision_is_reused() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"content": content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, second) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"content": content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {second}");
+    assert_eq!(second["revision"], 2);
+
+    let deleted = app
+        .request_full(
+            axum::http::Method::DELETE,
+            "/api/v1/models/acme-dtz341/versions/2",
+            None,
+            Some(common::TOKEN),
+            Some("\"1\""),
+        )
+        .await;
+    assert_eq!(deleted.status, StatusCode::OK, "body: {}", deleted.body);
+    assert_eq!(deleted.body["deleted"], true);
+    let (status, _) = app.get("/api/v1/models/acme-dtz341/versions/2").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, recreated) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"content": content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {recreated}");
+    assert_eq!(
+        recreated["revision"], 2,
+        "an unpublished revision number may be reused after draft deletion"
+    );
+}
+
+#[tokio::test]
+async fn published_version_cannot_be_deleted() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"content": content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let rejected = app
+        .request_full(
+            axum::http::Method::DELETE,
+            "/api/v1/models/acme-dtz341/versions/1",
+            None,
+            Some(common::TOKEN),
+            Some("\"2\""),
+        )
+        .await;
+    assert_eq!(
+        rejected.status,
+        StatusCode::CONFLICT,
+        "body: {}",
+        rejected.body
+    );
+    assert_eq!(rejected.body["error"]["code"], "immutable");
+    let (status, _) = app.get("/api/v1/models/acme-dtz341/versions/1").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn projection_draft_supports_get_patch_delete() {
+    let app = TestApp::new().await;
+    let (status, _) = app
+        .post(
+            "/api/v1/projections",
+            serde_json::json!({
+                "name": "edge-draft",
+                "version": 1,
+                "output_schema": 1,
+                "rules": {"include": {"tags": "all"}}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let fetched = app.get_full("/api/v1/projections/edge-draft/1").await;
+    assert_eq!(fetched.status, StatusCode::OK, "body: {}", fetched.body);
+    assert_eq!(fetched.headers.get(ETAG).expect("etag"), "\"1\"");
+    assert_eq!(fetched.body["rules"]["include"]["tags"], "all");
+
+    let patched = app
+        .patch_if_match(
+            "/api/v1/projections/edge-draft/1",
+            serde_json::json!({"rules": {"include": {"tags": ["ua"]}}}),
+            "\"1\"",
+        )
+        .await;
+    assert_eq!(patched.status, StatusCode::OK, "body: {}", patched.body);
+    assert_eq!(
+        patched.body["rules"]["include"]["tags"],
+        serde_json::json!(["ua"])
+    );
+    assert_eq!(patched.headers.get(ETAG).expect("etag"), "\"2\"");
+
+    let deleted = app
+        .request_full(
+            axum::http::Method::DELETE,
+            "/api/v1/projections/edge-draft/1",
+            None,
+            Some(common::TOKEN),
+            Some("\"2\""),
+        )
+        .await;
+    assert_eq!(deleted.status, StatusCode::OK, "body: {}", deleted.body);
+    let (status, _) = app.get("/api/v1/projections/edge-draft/1").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _) = app
+        .post(
+            "/api/v1/projections",
+            serde_json::json!({"name": "edge-live", "version": 1, "output_schema": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/projections/edge-live/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let immutable = app
+        .request_full(
+            axum::http::Method::DELETE,
+            "/api/v1/projections/edge-live/1",
+            None,
+            Some(common::TOKEN),
+            Some("\"1\""),
+        )
+        .await;
+    assert_eq!(immutable.status, StatusCode::CONFLICT);
+    assert_eq!(immutable.body["error"]["code"], "immutable");
+}
+
+#[tokio::test]
+async fn publish_rejects_bare_opcua_nodeid_without_type_prefix() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({
+                "content": {
+                    "params": [],
+                    "tags": [{
+                        "name": "ua",
+                        "data_type": "f32",
+                        "addr_template": "Points/ua"
+                    }],
+                    "comm_profiles": [{
+                        "profile_id": "ua",
+                        "protocol": "opcua",
+                        "transport": "tcp"
+                    }]
+                }
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, rejected) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {rejected}");
+    assert_eq!(rejected["error"]["code"], "validation_failed");
 }
 
 #[tokio::test]

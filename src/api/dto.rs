@@ -2,8 +2,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::domain::{
     BusinessField, BusinessProfile, BusinessProfileStatus, Category, Compat, DeviceModel, Document,
-    DocumentOwnerType, DocumentType, Extensions, ModelIdentifier, ModelStatus, ProjectionRules,
-    SemanticTag, Vendor, VersionContent,
+    DocumentOwnerType, DocumentType, Extensions, ModelIdentifier, ModelStatus, Projection,
+    ProjectionRules, SemanticTag, Vendor, VersionContent,
 };
 
 #[derive(Debug, Deserialize)]
@@ -368,6 +368,26 @@ pub struct CreateProjectionRequest {
     pub output_schema: u32,
     #[serde(default)]
     pub rules: ProjectionRules,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchProjectionRequest {
+    #[serde(default)]
+    pub output_schema: Option<u32>,
+    #[serde(default)]
+    pub rules: Option<ProjectionRules>,
+}
+
+impl PatchProjectionRequest {
+    pub fn apply_to(self, projection: &mut Projection) {
+        if let Some(output_schema) = self.output_schema {
+            projection.output_schema = output_schema;
+        }
+        if let Some(rules) = self.rules {
+            projection.rules = rules;
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

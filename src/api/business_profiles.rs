@@ -21,7 +21,7 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/models/{model_code}/business-profiles/{profile_id}",
-            get(get_one).patch(patch_one).put(patch_one),
+            get(get_one).patch(patch_one).delete(delete_one),
         )
         .route(
             "/models/{model_code}/business-profiles/{profile_id}/publish",
@@ -115,4 +115,27 @@ async fn ensure_model(state: &AppState, model_code: &str) -> Result<(), AppError
         return Err(AppError::NotFound);
     }
     Ok(())
+}
+
+async fn delete_one(
+    State(state): State<AppState>,
+    Path((model_code, profile_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let (profile, current_version) = store::get_versioned(&state.db, &model_code, &profile_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if profile.status != BusinessProfileStatus::Draft {
+        return Err(AppError::Immutable(
+            "only draft business profiles can be deleted".to_string(),
+        ));
+    }
+    let precondition = parse_if_match(&headers)?;
+    check_if_match(&precondition, current_version)?;
+    store::delete_draft(&state.db, &model_code, &profile_id, current_version, ACTOR).await?;
+    Ok(Json(serde_json::json!({
+        "model_code": model_code,
+        "profile_id": profile_id,
+        "deleted": true,
+    })))
 }

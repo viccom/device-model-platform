@@ -38,6 +38,15 @@ fn parse_row(row: VersionRow) -> Result<ModelVersion, AppError> {
         .map_err(|error| AppError::Internal(format!("decode version compat: {error}")))?;
     let content: VersionContent = serde_json::from_str(&row.content_json)
         .map_err(|error| AppError::Internal(format!("decode version content: {error}")))?;
+    if let Some(expected) = &row.content_hash {
+        let actual = content_hash(&content_value(&content)?);
+        if &actual != expected {
+            return Err(AppError::Internal(format!(
+                "stored content hash mismatch for {}@{}",
+                row.model_code, row.revision
+            )));
+        }
+    }
     Ok(ModelVersion {
         model_code: row.model_code,
         revision: row.revision as u64,
@@ -324,6 +333,51 @@ pub async fn retire(db: &Db, model_code: &str, revision: u64, actor: &str) -> Re
         "model_version",
         &format!("{model_code}@{revision}"),
         serde_json::json!({"revision": revision}),
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// 删除 draft。revision 号从未发布，删除后允许再次分配（消费方不可见）。
+pub async fn delete_draft(
+    db: &Db,
+    model_code: &str,
+    revision: u64,
+    expected_edit_version: i64,
+    actor: &str,
+) -> Result<(), AppError> {
+    let mut tx = db.begin_write().await?;
+    let sql = format!("{SELECT} WHERE model_code = $1 AND revision = $2");
+    let row: Option<VersionRow> = tx_fetch_optional!(&mut tx, &sql, model_code, revision as i64)?;
+    let Some(row) = row else {
+        return Err(AppError::NotFound);
+    };
+    let version = parse_row(row)?;
+    if version.status != ModelVersionStatus::Draft {
+        return Err(AppError::Immutable(
+            "only draft versions can be deleted".to_string(),
+        ));
+    }
+    if version.edit_version != expected_edit_version {
+        return Err(AppError::PreconditionFailed);
+    }
+    let rows = tx_execute!(
+        &mut tx,
+        "DELETE FROM model_versions WHERE model_code = $1 AND revision = $2 AND status = 'draft' AND edit_version = $3",
+        model_code,
+        revision as i64,
+        expected_edit_version
+    )?;
+    if rows == 0 {
+        return Err(AppError::PreconditionFailed);
+    }
+    audit::log_tx(
+        &mut tx,
+        actor,
+        "version.delete",
+        "model_version",
+        &format!("{model_code}@{revision}"),
+        serde_json::json!({"edit_version": expected_edit_version}),
     )
     .await?;
     tx.commit().await

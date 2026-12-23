@@ -244,8 +244,20 @@ pub fn validate_opcua_address(addr: &str) -> Result<(), String> {
         if node.len() <= 2 {
             return Err("OPC UA node id must not be empty".to_string());
         }
+        return Ok(());
     }
-    Ok(())
+    let Some((kind, id)) = addr.split_once('=') else {
+        return Err("OPC UA address must be ns=<n>;<type>=<id> or <type>=<id>".to_string());
+    };
+    match kind {
+        "i" => id
+            .parse::<u32>()
+            .map(|_| ())
+            .map_err(|_| "OPC UA numeric node id must be a u32".to_string()),
+        "s" | "g" | "b" if !id.is_empty() => Ok(()),
+        "s" | "g" | "b" => Err("OPC UA node id must not be empty".to_string()),
+        other => Err(format!("unsupported OPC UA node id type {other:?}")),
+    }
 }
 
 #[cfg(test)]
@@ -280,5 +292,15 @@ mod tests {
         assert!(validate_modbus_address("holding:100:bool").is_err());
         assert!(validate_opcua_address("ns=2;s=Points/ua").is_ok());
         assert!(validate_opcua_address("ns=x;s=Points/ua").is_err());
+    }
+
+    #[test]
+    fn opcua_bare_nodeid_requires_type_prefix() {
+        assert!(validate_opcua_address("i=123").is_ok());
+        assert!(validate_opcua_address("s=Points/ua").is_ok());
+        assert!(validate_opcua_address("b=AQID").is_ok());
+        assert!(validate_opcua_address("Points/ua").is_err());
+        assert!(validate_opcua_address("i=abc").is_err());
+        assert!(validate_opcua_address("s=").is_err());
     }
 }

@@ -23,10 +23,7 @@ pub fn router() -> Router<AppState> {
         .route("/documents", get(list).post(create))
         .route(
             "/documents/{doc_id}",
-            get(get_one)
-                .patch(patch_one)
-                .put(patch_one)
-                .delete(delete_one),
+            get(get_one).patch(patch_one).delete(delete_one),
         )
 }
 
@@ -51,11 +48,12 @@ async fn create(
     State(state): State<AppState>,
     ApiJson(payload): ApiJson<CreateDocumentRequest>,
 ) -> Result<Response, AppError> {
+    let now = now_secs();
     let doc_id = payload
         .doc_id
         .clone()
-        .unwrap_or_else(|| generate_doc_id(now_secs()));
-    let document = payload.into_document(doc_id, now_secs());
+        .unwrap_or_else(|| generate_doc_id(now));
+    let document = payload.into_document(doc_id, now);
     document.validate()?;
     verify_owner(&state, document.owner_type, &document.owner_id).await?;
     store::create(&state.db, &document, ACTOR).await?;
@@ -97,10 +95,14 @@ async fn patch_one(
 async fn delete_one(
     State(state): State<AppState>,
     Path(doc_id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    if !store::delete(&state.db, &doc_id, ACTOR).await? {
-        return Err(AppError::NotFound);
-    }
+    let (_, current_version) = store::get_versioned(&state.db, &doc_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let precondition = parse_if_match(&headers)?;
+    check_if_match(&precondition, current_version)?;
+    store::delete(&state.db, &doc_id, current_version, ACTOR).await?;
     Ok(Json(serde_json::json!({"doc_id": doc_id, "deleted": true})))
 }
 

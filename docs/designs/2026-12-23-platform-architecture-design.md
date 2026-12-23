@@ -252,7 +252,7 @@ q / vendor_id / category_id
 | `identifiers` | ModelIdentifier[] | 否 | 候选唯一键（见 5.7） |
 | `aliases` | string[] | 否 | 别名；归一化后唯一 |
 | `oem_equivalents` | string[] | 否 | 等价 `model_code`（OEM/贴牌） |
-| `doc_refs` | string[] | 否 | `doc_id` 列表 |
+| `doc_refs` | string[] | 否 | **已废弃**：非空值拒绝；资料统一走 `/api/v1/documents` |
 | `status` | enum | 是 | `active` / `deprecated`，默认 `active` |
 | `extensions` | map | 否 | `x_*` |
 | `created_at` / `updated_at` | i64 | 是 | |
@@ -456,7 +456,7 @@ BusinessProfile: draft ──publish──▶ published
 DeviceModel:    active ──deprecate──▶ deprecated
 ```
 
-- `draft`：可编辑；可删除；可 `publish`。
+- `draft`：可编辑；可删除；可 `publish`。draft 删除后其 revision 号可重新分配（从未发布、消费方不可见）；已发布 revision 永不复用。
 - `published`：只读；可 `retire`；不可回退到 draft。
 - `retired`：只读；不进入新 bundle（除非显式 `include_retired`）；保留审计。
 
@@ -490,8 +490,8 @@ DeviceModel:    active ──deprecate──▶ deprecated
     "extensions": ["x_*"],
     "comm_profiles": "all",
     "business_profile": null,
-    "business_profiles": false,
-    "docs": false
+    "embed_business_profiles": false,
+    "embed_documents": false
   }
 }
 ```
@@ -500,8 +500,8 @@ DeviceModel:    active ──deprecate──▶ deprecated
 - `extensions`: 透传的 `x_*` 前缀列表（默认 `["x_*"]`，空数组 = 不透传）。
 - `comm_profiles`: `"all"` 或指定 `profile_id` 列表。
 - `business_profile`: 可选，应用一个已发布的型号级业务子集；见 ADR `2026-12-23-business-profile-document-v1.md`。
-- `business_profiles`: 默认 `false`；需要把 profile 定义一并输出时打开（rs-iot 不需要）。
-- `docs`: 默认 `false`；需要把厂商/型号/版本资料引用一并输出时打开（rs-iot 不需要）。
+- `embed_business_profiles`: 默认 `false`；需要把 profile 定义输出到 envelope `attachments` 时打开（rs-iot 不需要）。
+- `embed_documents`: 默认 `false`；需要把厂商/型号/版本资料引用输出到 envelope `attachments` 时打开（rs-iot 不需要）。
 
 ### 7.2 编译管线
 
@@ -509,15 +509,16 @@ DeviceModel:    active ──deprecate──▶ deprecated
 2. （可选）叠加 `BusinessProfile`：`select` 裁剪 tags，`extend` 追加业务字段。
 3. 按 `rules` 投影字段；把 `addr_template` 映射为 rs-iot 的 `addr`（同名语义）。
 4. 组装 rs-iot `DeviceModel` 形态：`model_id = model_code@revision`、`vendor`、`model_no`、`category`、`params`（仅名字）、`tags`。
-5. 规范化 JSON → 计算 `content_hash`。
+5. 规范化 JSON → 计算 `content_hash`（只覆盖模型不可变核心，含 `business_fields`）。
 6. 加 `provenance`（`source=platform`、`source_id`、`source_version`、`source_revision`、`projection`、`synced_at`、`content_hash`、`source_url?`）。
-7. 包进 envelope：`{ schema: 1, projection: "name@version", generated_at, models: [...] }`。
+7. 资料 / profile 定义等可变或可增长信息放入 envelope `attachments`（不进模型 JSON、不进 hash）。
+8. 包进 envelope：`{ schema: 1, projection: "name@version", generated_at, models: [...], attachments?: {...} }`。
 
 ### 7.3 确定性规则
 
-- 同一 `(model_code, revision, projection)` → 逐字节相同（除 envelope 的 `generated_at`）。
+- 同一 `(model_code, revision, projection)` → 逐字节相同（除 envelope 的 `generated_at` 与 `provenance.synced_at`）。
 - 列表顺序 = 声明顺序（不排序 tags，保持作者意图，也保证与 rs-iot 的 `tags` 顺序一致）。
-- `content_hash` 基于投影后、去除 `provenance` 的模型 JSON（与 rs-iot 侧复核口径一致）。
+- `content_hash` 基于投影后、去除 `provenance` 的模型 JSON（与 rs-iot 侧复核口径一致）；`attachments` 是非哈希 sidecar，资料更新不会改变模型 hash。
 
 ### 7.4 `rs-iot-edge` 投影字段清单
 
@@ -527,7 +528,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 | `tag.name/data_type/unit/rw/addr_template/semantic/props/desc` | 是 | `addr_template` 在 rs-iot 侧叫 `addr` |
 | `tag.x_*` | 是（默认） | 走 rs-iot `extra` 透传 |
 | `comm_profiles` | 是 | 默认参数，供同步器/运维参考；rs-iot 运行时以 `bind`/`app_config` 为准 |
-| `documents` / `business_profiles` / 品类树 | 默认否 | 只有投影显式打开时才输出；rs-iot 默认不消费 |
+| `attachments.business_profiles` / `attachments.documents` | 默认否 | 投影显式打开时输出到 envelope，非哈希；rs-iot 默认不消费 |
 | `provenance` | 是 | 平台契约字段 |
 
 ## 8. 存储与双后端
@@ -708,18 +709,18 @@ format = "text"                    # text | json
 | GET/PATCH | `/api/v1/models/{model_code}` | 详情 / 改元数据（`model_code` 不可改） |
 | GET | `/api/v1/models/{model_code}/versions` | 版本列表 |
 | POST | `/api/v1/models/{model_code}/versions` | 建 draft（可带 `from_revision`） |
-| GET/PATCH/PUT | `/api/v1/models/{model_code}/versions/{revision}` | 版本详情 / 改 draft（`If-Match`） |
+| GET/PATCH/DELETE | `/api/v1/models/{model_code}/versions/{revision}` | 版本详情 / 改 draft / 删 draft（`If-Match`） |
 | POST | `/api/v1/models/{model_code}/versions/{revision}/publish` | 发布（冻结 + hash） |
 | POST | `/api/v1/models/{model_code}/versions/{revision}/retire` | 退役 |
 | GET/POST | `/api/v1/projections` | 投影清单 / 定义 |
+| GET/PATCH/DELETE | `/api/v1/projections/{name}/{version}` | 投影详情 / 改 draft / 删 draft（`If-Match`） |
 | GET/POST | `/api/v1/models/{model_code}/business-profiles` | 业务子集清单 / 新建 draft |
-| GET/PATCH | `/api/v1/models/{model_code}/business-profiles/{profile_id}` | 业务子集详情 / 改 draft（`If-Match`） |
+| GET/PATCH/DELETE | `/api/v1/models/{model_code}/business-profiles/{profile_id}` | 业务子集详情 / 改 draft / 删 draft（`If-Match`） |
 | POST | `/api/v1/models/{model_code}/business-profiles/{profile_id}/publish` | 发布业务子集（发布后冻结） |
 | GET/POST | `/api/v1/documents` | 资料清单 / 登记外链 |
-| GET/PATCH/DELETE | `/api/v1/documents/{doc_id}` | 资料详情 / 修改 / 删除 |
+| GET/PATCH/DELETE | `/api/v1/documents/{doc_id}` | 资料详情 / 修改 / 删除（`If-Match`） |
 | GET | `/api/v1/sync/bundle?projection=&models=&vendor=&include_retired=` | 编译 bundle |
 | GET | `/api/v1/search?q=` | 多候选键检索（三态） |
-| GET/POST | `/api/v1/documents` | 资料登记（外链 + 校验和） |
 | GET | `/healthz` / `/readyz` | 存活 / 就绪 |
 
 示例：检索响应

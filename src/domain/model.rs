@@ -155,15 +155,11 @@ impl DeviceModel {
             }
         }
 
-        let mut docs = HashSet::new();
-        for doc in &self.doc_refs {
-            validate_name("doc_refs", doc, 128)?;
-            if !docs.insert(doc.clone()) {
-                return Err(AppError::validation(
-                    "doc_refs",
-                    format!("duplicate document reference {doc:?}"),
-                ));
-            }
+        if !self.doc_refs.is_empty() {
+            return Err(AppError::validation(
+                "doc_refs",
+                "doc_refs is deprecated; register documents via /api/v1/documents (send an empty array to clear)",
+            ));
         }
 
         if self.created_at < 0 || self.updated_at < 0 {

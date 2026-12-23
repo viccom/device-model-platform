@@ -24,10 +24,10 @@ API 使用 Bearer Token；`/healthz`、`/readyz` 不鉴权。主要入口：
 - `GET/POST /api/v1/vendors`、`GET/PATCH /api/v1/vendors/{vendor_id}`
 - `GET/POST /api/v1/categories`、`GET/PATCH /api/v1/categories/{category_id}`
 - `GET/POST /api/v1/models`、`GET/PATCH /api/v1/models/{model_code}`
-- `GET/POST /api/v1/models/{model_code}/versions`、`GET/PATCH /api/v1/models/{model_code}/versions/{revision}`、`POST .../publish`、`POST .../retire`
-- `GET/POST /api/v1/models/{model_code}/business-profiles`、`GET/PATCH /api/v1/models/{model_code}/business-profiles/{profile_id}`、`POST .../publish`
+- `GET/POST /api/v1/models/{model_code}/versions`、`GET/PATCH/DELETE /api/v1/models/{model_code}/versions/{revision}`、`POST .../publish`、`POST .../retire`
+- `GET/POST /api/v1/models/{model_code}/business-profiles`、`GET/PATCH/DELETE /api/v1/models/{model_code}/business-profiles/{profile_id}`、`POST .../publish`
 - `GET/POST /api/v1/documents`、`GET/PATCH/DELETE /api/v1/documents/{doc_id}`
-- `GET/POST /api/v1/projections`、`POST /api/v1/projections/{name}/{version}/publish`
+- `GET/POST /api/v1/projections`、`GET/PATCH/DELETE /api/v1/projections/{name}/{version}`、`POST .../publish`
 - `GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3`
 - `GET /api/v1/search?q=...&vendor_id=...&category_id=...`
 

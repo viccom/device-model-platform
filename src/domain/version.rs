@@ -268,6 +268,10 @@ impl VersionContent {
                     .unwrap_or_else(|| "100".to_string()),
             );
         }
+        let has_opcua_profile = self
+            .comm_profiles
+            .iter()
+            .any(|profile| profile.protocol == "opcua");
         for tag in &self.tags {
             let Some(template) = &tag.addr_template else {
                 continue;
@@ -275,15 +279,16 @@ impl VersionContent {
             let sample = resolve(template, &sample_params)
                 .map_err(|error| AppError::validation("tags.addr_template", error.to_string()))?;
             let lower = template.to_ascii_lowercase();
-            if lower.contains("holding:")
+            let is_modbus = lower.contains("holding:")
                 || lower.contains("input:")
                 || lower.contains("coil:")
-                || lower.contains("discrete:")
-            {
+                || lower.contains("discrete:");
+            let is_opcua = lower.starts_with("ns=") || (!is_modbus && has_opcua_profile);
+            if is_modbus {
                 validate_modbus_address(&sample)
                     .map_err(|error| AppError::validation("tags.addr_template", error))?;
             }
-            if lower.starts_with("ns=") {
+            if is_opcua {
                 validate_opcua_address(&sample)
                     .map_err(|error| AppError::validation("tags.addr_template", error))?;
             }

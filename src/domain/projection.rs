@@ -21,6 +21,7 @@ impl ProjectionRules {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectionInclude {
     #[serde(default = "default_tags")]
     pub tags: TagSelection,
@@ -31,11 +32,11 @@ pub struct ProjectionInclude {
     #[serde(default = "default_comm_profiles")]
     pub comm_profiles: CommSelection,
     #[serde(default)]
-    pub business_profiles: bool,
+    pub embed_business_profiles: bool,
     #[serde(default)]
     pub business_profile: Option<String>,
     #[serde(default)]
-    pub docs: bool,
+    pub embed_documents: bool,
 }
 
 impl Default for ProjectionInclude {
@@ -45,9 +46,9 @@ impl Default for ProjectionInclude {
             tag_fields: default_tag_fields(),
             extensions: default_extensions(),
             comm_profiles: default_comm_profiles(),
-            business_profiles: false,
+            embed_business_profiles: false,
             business_profile: None,
-            docs: false,
+            embed_documents: false,
         }
     }
 }

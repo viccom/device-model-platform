@@ -1,14 +1,15 @@
 //! 投影求值、规范化 JSON、content_hash 与 bundle 编译。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::domain::{
-    selector_matches, BusinessProfile, BusinessProfileStatus, Category, CommProfile, DeviceModel,
-    Document, DocumentOwnerType, ModelVersion, Projection, ProjectionRules, TagSelection,
-    TagTemplate, Vendor,
+    parse_placeholders, selector_matches, BusinessProfile, BusinessProfileStatus, Category,
+    CommProfile, DeviceModel, Document, DocumentOwnerType, ModelVersion, Projection,
+    ProjectionRules, TagSelection, TagTemplate, Vendor,
 };
 use crate::error::AppError;
 
@@ -76,6 +77,22 @@ pub struct ProjectionContext {
     pub documents: Vec<Document>,
 }
 
+/// 不参与 `content_hash` 的附加信息：资料可变、profile 列表可增长，
+/// 因此只能作为 envelope 级 sidecar 下发，不能进入不可变模型 JSON。
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ModelAttachments {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub business_profiles: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<Value>,
+}
+
+impl ModelAttachments {
+    pub fn is_empty(&self) -> bool {
+        self.business_profiles.is_empty() && self.documents.is_empty()
+    }
+}
+
 /// 编译一个版本为 rs-iot 形态的模型（不含 provenance）。
 pub fn compile_model(
     model: &DeviceModel,
@@ -84,14 +101,15 @@ pub fn compile_model(
     version: &ModelVersion,
     projection: &Projection,
 ) -> Result<(Value, String), AppError> {
-    compile_model_with_context(
+    let (value, hash, _) = compile_model_with_context(
         model,
         vendor,
         category,
         version,
         projection,
         &ProjectionContext::default(),
-    )
+    )?;
+    Ok((value, hash))
 }
 
 /// 编译一个版本，并可选应用 BusinessProfile 与附加文档。
@@ -102,7 +120,7 @@ pub fn compile_model_with_context(
     version: &ModelVersion,
     projection: &Projection,
     context: &ProjectionContext,
-) -> Result<(Value, String), AppError> {
+) -> Result<(Value, String, ModelAttachments), AppError> {
     if version.status != crate::domain::ModelVersionStatus::Published
         && version.status != crate::domain::ModelVersionStatus::Retired
     {
@@ -143,10 +161,24 @@ pub fn compile_model_with_context(
         None => None,
     };
     let selected_tags = select_profile_tags(&version.content.tags, selected_profile)?;
+    let mut used_params = BTreeSet::new();
+    if selected_profile.is_some() {
+        for tag in &selected_tags {
+            let Some(template) = &tag.addr_template else {
+                continue;
+            };
+            for name in parse_placeholders(template)
+                .map_err(|error| AppError::Internal(format!("parse published address: {error}")))?
+            {
+                used_params.insert(name);
+            }
+        }
+    }
     let params: Vec<Value> = version
         .content
         .params
         .iter()
+        .filter(|param| selected_profile.is_none() || used_params.contains(&param.name))
         .map(|param| Value::String(param.name.clone()))
         .collect();
     let tags = project_tags(&selected_tags, &projection.rules)?;
@@ -177,7 +209,8 @@ pub fn compile_model_with_context(
             );
         }
     }
-    if projection.rules.include().business_profiles {
+    let mut attachments = ModelAttachments::default();
+    if projection.rules.include().embed_business_profiles {
         let mut profiles: Vec<&BusinessProfile> = context
             .business_profiles
             .iter()
@@ -187,29 +220,54 @@ pub fn compile_model_with_context(
             })
             .collect();
         profiles.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
-        object.insert(
-            "business_profiles".to_string(),
-            serde_json::to_value(profiles).map_err(|error| {
-                AppError::Internal(format!("encode business profiles: {error}"))
-            })?,
-        );
+        attachments.business_profiles = profiles
+            .iter()
+            .map(|profile| profile_attachment(profile))
+            .collect::<Result<_, _>>()?;
     }
-    if projection.rules.include().docs {
+    if projection.rules.include().embed_documents {
         let mut documents: Vec<&Document> = context
             .documents
             .iter()
             .filter(|document| document_matches(document, vendor, model, version))
             .collect();
         documents.sort_by(|left, right| left.doc_id.cmp(&right.doc_id));
-        object.insert(
-            "documents".to_string(),
-            serde_json::to_value(documents)
-                .map_err(|error| AppError::Internal(format!("encode documents: {error}")))?,
-        );
+        attachments.documents = documents
+            .iter()
+            .map(|document| document_attachment(document))
+            .collect::<Result<_, _>>()?;
     }
     let value = Value::Object(object);
     let hash = content_hash(&value);
-    Ok((value, hash))
+    Ok((value, hash, attachments))
+}
+
+fn profile_attachment(profile: &BusinessProfile) -> Result<Value, AppError> {
+    let mut value = serde_json::to_value(profile)
+        .map_err(|error| AppError::Internal(format!("encode business profile: {error}")))?;
+    if let Some(object) = value.as_object_mut() {
+        for key in [
+            "model_code",
+            "edit_version",
+            "created_at",
+            "updated_at",
+            "published_at",
+        ] {
+            object.remove(key);
+        }
+    }
+    Ok(value)
+}
+
+fn document_attachment(document: &Document) -> Result<Value, AppError> {
+    let mut value = serde_json::to_value(document)
+        .map_err(|error| AppError::Internal(format!("encode document: {error}")))?;
+    if let Some(object) = value.as_object_mut() {
+        for key in ["edit_version", "created_at", "updated_at"] {
+            object.remove(key);
+        }
+    }
+    Ok(value)
 }
 
 fn select_profile_tags<'a>(
@@ -403,11 +461,19 @@ pub fn compile_bundle_with_context(
 ) -> Result<(Value, Vec<(String, String)>), AppError> {
     let mut models = Vec::with_capacity(entries.len());
     let mut hashes = Vec::with_capacity(entries.len());
+    let mut attachments = Map::new();
     for (model, vendor, category, version) in entries {
         let key = format!("{}@{}", model.model_code, version.revision);
         let context = contexts.get(&key).cloned().unwrap_or_default();
-        let (compiled, hash) =
+        let (compiled, hash, model_attachments) =
             compile_model_with_context(model, vendor, category, version, projection, &context)?;
+        if !model_attachments.is_empty() {
+            attachments.insert(
+                key.clone(),
+                serde_json::to_value(model_attachments)
+                    .map_err(|error| AppError::Internal(format!("encode attachments: {error}")))?,
+            );
+        }
         let mut with_provenance = compiled.clone();
         let object = with_provenance
             .as_object_mut()
@@ -427,12 +493,18 @@ pub fn compile_bundle_with_context(
         hashes.push((key, hash));
         models.push(with_provenance);
     }
-    let envelope = json!({
+    let mut envelope = json!({
         "schema": projection.output_schema,
         "projection": format!("{}@{}", projection.name, projection.version),
         "generated_at": generated_at,
         "models": models,
     });
+    if !attachments.is_empty() {
+        envelope
+            .as_object_mut()
+            .ok_or_else(|| AppError::Internal("bundle envelope is not an object".to_string()))?
+            .insert("attachments".to_string(), Value::Object(attachments));
+    }
     Ok((envelope, hashes))
 }
 
@@ -552,5 +624,63 @@ mod tests {
         assert_eq!(compiled["tags"][0]["addr"], "holding:{base}:f32");
         assert_eq!(compiled["tags"][0]["x_scale"], 0.1);
         assert_eq!(hash, content_hash(&compiled));
+    }
+
+    #[test]
+    fn compile_is_byte_stable_across_calls() {
+        let version = version();
+        let model = DeviceModel {
+            model_code: "acme-dtz341".to_string(),
+            vendor_id: "acme".to_string(),
+            category_id: "meter".to_string(),
+            model_no: "DTZ341".to_string(),
+            name: None,
+            desc: None,
+            identifiers: Vec::new(),
+            aliases: Vec::new(),
+            oem_equivalents: Vec::new(),
+            doc_refs: Vec::new(),
+            status: ModelStatus::Active,
+            extensions: BTreeMap::new(),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let vendor = Vendor {
+            vendor_id: "acme".to_string(),
+            name: "ACME".to_string(),
+            aliases: Vec::new(),
+            desc: None,
+            extensions: BTreeMap::new(),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let category = Category {
+            category_id: "meter".to_string(),
+            parent_id: None,
+            name: "电表".to_string(),
+            desc: None,
+            semantic_tags: Vec::new(),
+            extensions: BTreeMap::new(),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let projection = Projection {
+            name: "rs-iot-edge".to_string(),
+            version: 3,
+            output_schema: 1,
+            rules: ProjectionRules::default(),
+            status: ProjectionStatus::Published,
+            content_hash: None,
+            edit_version: 1,
+            created_at: 1,
+            updated_at: 1,
+            published_at: Some(1),
+        };
+        let (first, first_hash) =
+            compile_model(&model, &vendor, &category, &version, &projection).expect("compile");
+        let (second, second_hash) =
+            compile_model(&model, &vendor, &category, &version, &projection).expect("compile");
+        assert_eq!(canonical_json(&first), canonical_json(&second));
+        assert_eq!(first_hash, second_hash);
     }
 }

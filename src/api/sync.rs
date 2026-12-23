@@ -7,7 +7,8 @@ use axum::{Json, Router};
 use crate::api::dto::BundleQuery;
 use crate::api::{ApiQuery, AppState};
 use crate::domain::{
-    now_secs, Category, DeviceModel, ModelVersion, ModelVersionStatus, Projection, Vendor,
+    now_secs, Category, DeviceModel, DocumentOwnerType, ModelVersion, ModelVersionStatus,
+    Projection, Vendor,
 };
 use crate::error::AppError;
 use crate::projection::{compile_bundle_with_context, ProjectionContext};
@@ -54,12 +55,18 @@ async fn bundle(
             };
             if let Some(vendor) = query.vendor.as_deref() {
                 if model.vendor_id != vendor {
-                    continue;
+                    return Err(AppError::validation(
+                        "models",
+                        format!("model {model_code} does not match vendor filter {vendor:?}"),
+                    ));
                 }
             }
             if let Some(category) = query.category.as_deref() {
                 if model.category_id != category {
-                    continue;
+                    return Err(AppError::validation(
+                        "models",
+                        format!("model {model_code} does not match category filter {category:?}"),
+                    ));
                 }
             }
             if version.status != ModelVersionStatus::Published
@@ -125,63 +132,108 @@ async fn load_contexts(
     entries: &[(DeviceModel, Vendor, Category, ModelVersion)],
 ) -> Result<BTreeMap<String, ProjectionContext>, AppError> {
     let include = projection.rules.include();
+    let model_codes: Vec<String> = entries
+        .iter()
+        .map(|(model, _, _, _)| model.model_code.clone())
+        .collect();
+    let profiles_by_model = if include.business_profile.is_some() || include.embed_business_profiles
+    {
+        group_profiles(business_profile::list_published_by_model(&state.db, &model_codes).await?)
+    } else {
+        BTreeMap::new()
+    };
+    let documents_by_owner = if include.embed_documents {
+        let vendor_ids: Vec<String> = entries
+            .iter()
+            .map(|(_, vendor, _, _)| vendor.vendor_id.clone())
+            .collect();
+        let version_ids: Vec<String> = entries
+            .iter()
+            .map(|(model, _, _, version)| format!("{}@{}", model.model_code, version.revision))
+            .collect();
+        group_documents(
+            document::list_by_owners(&state.db, &vendor_ids, &model_codes, &version_ids).await?,
+        )
+    } else {
+        BTreeMap::new()
+    };
+
     let mut contexts = BTreeMap::new();
+    let mut missing_profiles = Vec::new();
     for (model, vendor, _, version) in entries {
+        let model_id = format!("{}@{}", model.model_code, version.revision);
         let mut context = ProjectionContext::default();
-        if include.business_profile.is_some() || include.business_profiles {
-            let profiles =
-                business_profile::list(&state.db, &model.model_code, Some("published")).await?;
+        if include.business_profile.is_some() || include.embed_business_profiles {
+            let profiles = profiles_by_model
+                .get(&model.model_code)
+                .cloned()
+                .unwrap_or_default();
             if let Some(profile_id) = &include.business_profile {
-                let profile = profiles
+                match profiles
                     .iter()
                     .find(|profile| profile.profile_id == *profile_id)
-                    .cloned()
-                    .ok_or_else(|| {
-                        AppError::validation(
-                            "business_profile",
-                            format!(
-                                "published business profile {profile_id:?} is not available for model {}",
-                                model.model_code
-                            ),
-                        )
-                    })?;
-                context.business_profile = Some(profile);
+                {
+                    Some(profile) => context.business_profile = Some(profile.clone()),
+                    None => missing_profiles.push(model.model_code.clone()),
+                }
             }
             context.business_profiles = profiles;
         }
-        if include.docs {
+        if include.embed_documents {
             let mut documents = Vec::new();
-            documents.extend(list_documents(&state.db, "vendor", &vendor.vendor_id).await?);
-            documents.extend(list_documents(&state.db, "model", &model.model_code).await?);
-            let version_owner = format!("{}@{}", model.model_code, version.revision);
-            documents.extend(list_documents(&state.db, "version", &version_owner).await?);
+            for (owner_type, owner_id) in [
+                ("vendor", vendor.vendor_id.as_str()),
+                ("model", model.model_code.as_str()),
+                ("version", model_id.as_str()),
+            ] {
+                if let Some(items) = documents_by_owner.get(&(owner_type, owner_id.to_string())) {
+                    documents.extend(items.iter().cloned());
+                }
+            }
             context.documents = documents;
         }
-        contexts.insert(
-            format!("{}@{}", model.model_code, version.revision),
-            context,
-        );
+        contexts.insert(model_id, context);
+    }
+    if !missing_profiles.is_empty() {
+        return Err(AppError::validation(
+            "business_profile",
+            format!(
+                "published business profile {:?} is not available for models: {}",
+                include.business_profile.as_deref().unwrap_or_default(),
+                missing_profiles.join(", ")
+            ),
+        ));
     }
     Ok(contexts)
 }
 
-async fn list_documents(
-    db: &crate::store::Db,
-    owner_type: &str,
-    owner_id: &str,
-) -> Result<Vec<crate::domain::Document>, AppError> {
-    let mut documents = Vec::new();
-    let mut offset = 0_i64;
-    loop {
-        let page = document::list(db, Some(owner_type), Some(owner_id), None, 200, offset).await?;
-        let count = page.len();
-        documents.extend(page);
-        if count < 200 {
-            break;
-        }
-        offset += 200;
+fn group_profiles(
+    profiles: Vec<crate::domain::BusinessProfile>,
+) -> BTreeMap<String, Vec<crate::domain::BusinessProfile>> {
+    let mut grouped: BTreeMap<String, Vec<crate::domain::BusinessProfile>> = BTreeMap::new();
+    for profile in profiles {
+        grouped
+            .entry(profile.model_code.clone())
+            .or_default()
+            .push(profile);
     }
-    Ok(documents)
+    grouped
+}
+
+fn group_documents(
+    documents: Vec<crate::domain::Document>,
+) -> BTreeMap<(&'static str, String), Vec<crate::domain::Document>> {
+    let mut grouped: BTreeMap<(&'static str, String), Vec<crate::domain::Document>> =
+        BTreeMap::new();
+    for document in documents {
+        let key = match document.owner_type {
+            DocumentOwnerType::Vendor => ("vendor", document.owner_id.clone()),
+            DocumentOwnerType::Model => ("model", document.owner_id.clone()),
+            DocumentOwnerType::Version => ("version", document.owner_id.clone()),
+        };
+        grouped.entry(key).or_default().push(document);
+    }
+    grouped
 }
 
 async fn latest_available(

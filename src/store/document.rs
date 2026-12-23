@@ -116,6 +116,62 @@ pub async fn list(
         .collect()
 }
 
+/// 批量读取多个 owner 的资料，供 bundle 编译避免逐型号查询。
+pub async fn list_by_owners(
+    db: &Db,
+    vendor_ids: &[String],
+    model_codes: &[String],
+    version_ids: &[String],
+) -> Result<Vec<Document>, AppError> {
+    if vendor_ids.is_empty() && model_codes.is_empty() && version_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    macro_rules! query_owners {
+        ($database:ty, $pool:expr) => {{
+            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+            builder.push(" WHERE ");
+            let mut clause_count = 0_usize;
+            for (owner_type, ids) in [
+                ("vendor", vendor_ids),
+                ("model", model_codes),
+                ("version", version_ids),
+            ] {
+                if ids.is_empty() {
+                    continue;
+                }
+                if clause_count > 0 {
+                    builder.push(" OR ");
+                }
+                builder
+                    .push("(owner_type = '")
+                    .push(owner_type)
+                    .push("' AND owner_id IN (");
+                {
+                    let mut separated = builder.separated(", ");
+                    for id in ids {
+                        separated.push_bind(id.as_str());
+                    }
+                }
+                builder.push("))");
+                clause_count += 1;
+            }
+            builder.push(" ORDER BY owner_type, owner_id, doc_id");
+            builder
+                .build_query_as::<DocumentRow>()
+                .fetch_all($pool)
+                .await
+                .map_err(AppError::from)
+        }};
+    }
+    let rows: Vec<DocumentRow> = match db {
+        Db::Sqlite(pool) => query_owners!(sqlx::Sqlite, pool),
+        Db::Postgres(pool) => query_owners!(sqlx::Postgres, pool),
+    }?;
+    rows.into_iter()
+        .map(|row| from_row(row).map(|(document, _)| document))
+        .collect()
+}
+
 pub async fn update(
     db: &Db,
     document: &Document,
@@ -156,11 +212,29 @@ pub async fn update(
     Ok(Some(new_version))
 }
 
-pub async fn delete(db: &Db, doc_id: &str, actor: &str) -> Result<bool, AppError> {
+pub async fn delete(
+    db: &Db,
+    doc_id: &str,
+    expected_version: i64,
+    actor: &str,
+) -> Result<(), AppError> {
     let mut tx = db.begin_write().await?;
-    let rows = tx_execute!(&mut tx, "DELETE FROM documents WHERE doc_id = $1", doc_id)?;
+    let sql = format!("{SELECT} WHERE doc_id = $1");
+    let row: Option<DocumentRow> = tx_fetch_optional!(&mut tx, &sql, doc_id)?;
+    let Some(row) = row else {
+        return Err(AppError::NotFound);
+    };
+    if row.edit_version != expected_version {
+        return Err(AppError::PreconditionFailed);
+    }
+    let rows = tx_execute!(
+        &mut tx,
+        "DELETE FROM documents WHERE doc_id = $1 AND edit_version = $2",
+        doc_id,
+        expected_version
+    )?;
     if rows == 0 {
-        return Ok(false);
+        return Err(AppError::PreconditionFailed);
     }
     audit::log_tx(
         &mut tx,
@@ -171,6 +245,5 @@ pub async fn delete(db: &Db, doc_id: &str, actor: &str) -> Result<bool, AppError
         serde_json::json!({"deleted_at": now_secs()}),
     )
     .await?;
-    tx.commit().await?;
-    Ok(true)
+    tx.commit().await
 }

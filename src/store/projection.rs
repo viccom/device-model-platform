@@ -166,3 +166,47 @@ pub async fn update_draft(
     tx.commit().await?;
     Ok(Some(new_version))
 }
+
+pub async fn delete_draft(
+    db: &Db,
+    name: &str,
+    version: u64,
+    expected_edit_version: i64,
+    actor: &str,
+) -> Result<(), AppError> {
+    let mut tx = db.begin_write().await?;
+    let sql = format!("{SELECT} WHERE name = $1 AND version = $2");
+    let row: Option<ProjectionRow> = tx_fetch_optional!(&mut tx, &sql, name, version as i64)?;
+    let Some(row) = row else {
+        return Err(AppError::NotFound);
+    };
+    let projection = parse_row(row)?;
+    if projection.status != ProjectionStatus::Draft {
+        return Err(AppError::Immutable(
+            "only draft projections can be deleted".to_string(),
+        ));
+    }
+    if projection.edit_version != expected_edit_version {
+        return Err(AppError::PreconditionFailed);
+    }
+    let rows = tx_execute!(
+        &mut tx,
+        "DELETE FROM projections WHERE name = $1 AND version = $2 AND status = 'draft' AND edit_version = $3",
+        name,
+        version as i64,
+        expected_edit_version
+    )?;
+    if rows == 0 {
+        return Err(AppError::PreconditionFailed);
+    }
+    audit::log_tx(
+        &mut tx,
+        actor,
+        "projection.delete",
+        "projection",
+        &format!("{name}@{version}"),
+        serde_json::json!({"edit_version": expected_edit_version}),
+    )
+    .await?;
+    tx.commit().await
+}

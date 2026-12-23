@@ -2,7 +2,7 @@
 
 > **状态**：partially-implemented（M3 第一切片已落地；同步器/RBAC/UI 未开始）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成 BusinessProfile/Document 领域、双后端迁移、CRUD、发布冻结、投影可选应用与资料下发开关
+> **实施**：2026-12-23 完成 BusinessProfile/Document 领域、双后端迁移、CRUD、发布冻结、投影可选应用与资料下发开关；同日深度审查修复：attachments 移出 content_hash、draft 删除、约束迁移 0006
 > **代码**：`src/domain/business_profile.rs`、`src/domain/document.rs`、`src/store/business_profile.rs`、`src/store/document.rs`、`src/api/business_profiles.rs`、`src/api/documents.rs`、`src/projection/mod.rs`、`migrations/sqlite/0005_m3_profiles_documents.sql`、`migrations/postgres/0005_m3_profiles_documents.sql`
 > **测试**：`tests/m3_profiles_documents.rs`、`src/domain/business_profile.rs` 内单测、`src/domain/document.rs` 内单测
 > **遗留**：同步器与 rs-iot 联调、用户/RBAC/OIDC、管理 UI；BusinessProfile 的跨版本治理策略仍按本 ADR 的模型级语义执行
@@ -74,25 +74,31 @@
 {
   "include": {
     "business_profile": "billing",
-    "business_profiles": false,
-    "docs": false
+    "embed_business_profiles": false,
+    "embed_documents": false
   }
 }
 ```
 
 - `business_profile`：应用一个已发布的型号级 profile；未找到、未发布或 selector 不命中时 bundle 编译失败。
-- `business_profiles`：为 true 时，在模型 JSON 中附加该型号全部已发布 profile 定义数组，便于 HMI/管理端读取；rs-iot-edge 默认 false。
-- `docs`：为 true 时，附加 owner 为厂商、型号或该 ModelVersion 的资料引用数组；默认 false。资料仍然只存外链与 checksum，不下载文件本体。
-- 所有输出字段均为新增可选字段，不改变既有 `model_id` / `vendor` / `model_no` / `category` / `params` / `tags` / `comm_profiles` 的语义；M2 既有投影在不打开新开关时保持原字节输出。
+- profile 是型号级资源，投影发布时无法全局校验其存在性；bundle 编译时严格校验，并一次性列出所有缺失该 profile 的型号，避免逐个试错。
+- `embed_business_profiles`：为 true 时，把该型号全部已发布 profile 定义数组放入 envelope 的 `attachments`，便于 HMI/管理端读取；rs-iot-edge 默认 false。
+- `embed_documents`：为 true 时，把 owner 为厂商、型号或该 ModelVersion 的资料引用数组放入 envelope 的 `attachments`；默认 false。资料仍然只存外链与 checksum，不下载文件本体。
+- **hash 边界**：`content_hash` 只覆盖模型 JSON 的不可变核心（`model_id` / `vendor` / `model_no` / `category` / `params` / `tags` / `comm_profiles` / `business_fields`）。资料可变、profile 列表可增长，因此只能作为 envelope 级 sidecar，绝不进入模型 JSON 或 hash。
+- envelope 形态：`{ schema, projection, generated_at, models: [...], attachments: { "<model_id>": { business_profiles?: [...], documents?: [...] } } }`；`attachments` 为空时省略。
+- 应用 `business_profile` 时，`params` 收敛为所选 tags 实际引用的参数，避免下发无关注入参数。
+- 附加信息采用瘦形态：profile 去掉 `model_code`/`edit_version`/时间戳，document 去掉 `edit_version`/时间戳。
 
 ### D5 Document 的 owner、URI 与 ID
 
 - `owner_type ∈ vendor | model | version`；`owner_id`：
   - vendor/model 使用对应 slug；
   - version 使用 `model_code@revision`，且 revision 必须已存在。
-- `uri` 只允许 `http://` / `https://`，不托管文件本体；`checksum` 只允许 `sha256:` + 64 hex。
-- `doc_id` 默认由平台生成（`doc-<time>-<nonce>-<counter>`），也允许导入时显式提供合法 ID；`doc_id` 不可修改。
-- Document 更新使用 `edit_version` + `If-Match`，删除未做引用守卫的文档不会修改 `DeviceModel.doc_refs`；资料引用与模型引用在 V1 是两条可审计但非强一致的记录，生产清理由管理流程负责。
+- `uri` 只允许带 host 的 `http://` / `https://`，不托管文件本体；`checksum` 只允许 `sha256:` + 64 hex。
+- `doc_id` 默认由平台生成（`doc-<time>-<nonce>-<counter>`），也允许导入时显式提供合法 ID；`doc_id` 不可修改，且必须匹配 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`（避免 `/`、`?`、`#` 破坏路由）。
+- Document 更新与删除都要求 `If-Match` 匹配当前 `edit_version`；删除不会静默覆盖并发修改。
+- `DeviceModel.doc_refs` **已废弃**：非空值直接 `validation_failed`，资料统一走 `/api/v1/documents`；投影只读 `documents` 表，消除双轨真相。
+- draft 可删除；未发布的 revision 号在 draft 删除后允许重新分配（该号从未进入 bundle，消费方不可见）。已发布 revision 永不复用。
 
 ## 3. 备选否决
 
@@ -107,7 +113,7 @@
 ## 4. 兼容性与回退
 
 - 既有 M1/M2 数据不迁移：新表新增；投影旧规则不出现新字段时行为不变。
-- `business_profile` / `business_profiles` / `docs` 都是可选字段；消费方按 `output_schema` 与字段存在性判断。
+- `business_profile` / `embed_business_profiles` / `embed_documents` 都是可选字段；消费方按 `output_schema` 与字段存在性判断。
 - 回退：停用新投影开关即可恢复 M2 产物；BusinessProfile/Document 表可保留不读，不影响旧 bundle。
 
 ## 5. 关联文档

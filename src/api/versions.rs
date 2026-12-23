@@ -16,7 +16,7 @@ pub fn router() -> Router<AppState> {
         .route("/models/{model_code}/versions", get(list).post(create))
         .route(
             "/models/{model_code}/versions/{revision}",
-            get(get_one).patch(patch_one).put(patch_one),
+            get(get_one).patch(patch_one).delete(delete_one),
         )
         .route(
             "/models/{model_code}/versions/{revision}/publish",
@@ -149,5 +149,36 @@ async fn retire(
         "model_code": model_code,
         "revision": revision,
         "status": "retired",
+    })))
+}
+
+async fn delete_one(
+    State(state): State<AppState>,
+    Path((model_code, revision)): Path<(String, u64)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let (version, current_version) = store::get(&state.db, &model_code, revision)
+        .await?
+        .map(|version| (version.clone(), version.edit_version))
+        .ok_or(AppError::NotFound)?;
+    if version.status != ModelVersionStatus::Draft {
+        return Err(AppError::Immutable(
+            "only draft versions can be deleted".to_string(),
+        ));
+    }
+    let precondition = parse_if_match(&headers)?;
+    check_if_match(&precondition, current_version)?;
+    store::delete_draft(
+        &state.db,
+        &model_code,
+        revision,
+        version.edit_version,
+        ACTOR,
+    )
+    .await?;
+    Ok(Json(serde_json::json!({
+        "model_code": model_code,
+        "revision": revision,
+        "deleted": true,
     })))
 }
