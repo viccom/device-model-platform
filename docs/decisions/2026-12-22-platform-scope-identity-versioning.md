@@ -1,11 +1,11 @@
 # 平台范围、身份与版本：设备模型目录而非设备资产库
 
-> **状态**：partially-implemented（D1–D6 已落地；M3 第一切片、`dmp-sync` 与 RBAC 已完成，OIDC/UI 与真实部署验收待实施）
+> **状态**：partially-implemented（D1–D6 已落地；M3 第一切片、`dmp-sync`、RBAC 与管理 UI 已完成，OIDC/密码登录与真实部署验收待实施）
 > **日期**：2026-12-22
 > **实施**：M1 已实现 `model_code`/候选键/OEM 等价检索、目录 CRUD 与 Token API；M2 已实现版本发布不可变、content hash、Projection 与 bundle 编译；M3 第一切片已实现 BusinessProfile/Document 与投影可选应用
 > **代码**：`src/domain/`、`src/store/`、`src/api/`
 > **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`
-> **遗留**：M3 真实部署联调、OIDC/UI
+> **遗留**：M3 真实部署联调、OIDC/密码登录
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`（消费侧实现，只读消费本平台的投影产物）
 > **关联**：[架构与路线](../designs/2026-12-22-platform-architecture.md)
 

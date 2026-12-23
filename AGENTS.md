@@ -1,6 +1,6 @@
 # device-model-platform — 项目规则（Codex）
 
-> 状态：M1–M2 已实施；M3 已实施第一切片、同步器 CLI、RBAC、request_id、审计查询与 `/metrics`（BusinessProfile/Document CRUD、投影可选应用、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id`、审计查询、Prometheus 指标、rs-iot P3 契约级 golden 联调；OIDC/UI 与真实部署验收待实施）。
+> 状态：M1–M2 已实施；M3 已实施第一切片、同步器 CLI、RBAC、request_id、审计查询、`/metrics` 与管理 UI（BusinessProfile/Document CRUD、投影可选应用、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id`、审计查询、Prometheus 指标、rs-iot P3 契约级 golden 联调、Vue 3 管理台与真实 SQLite 联调；OIDC/密码登录与真实部署验收待实施）。
 > 本文件是项目级硬约束；`docs/` 是设计与决策说明。冲突时以本文件、`docs/decisions/` 与 `docs/designs/` 为准。
 > 工程纪律沿用 rs-iot 仓库（cargo `-j 2`、文档宪法、TDD、证据三态）；本文只写本仓特有事实。
 
@@ -42,6 +42,7 @@ device-model-platform/
     decisions/                 # ADR（日期前缀）
     designs/                   # 设计定稿（日期前缀）
   src/                         # 平台服务：domain/store/projection/api
+  frontend/                    # 管理 UI：Vue 3 + Vite + TypeScript + Pinia + Vue Router
 ```
 
 ## 4. 环境与资源
@@ -49,6 +50,7 @@ device-model-platform/
 - 工具链钉 `1.100.1`（`rust-toolchain.toml`），与 rs-iot 同版。
 - 所有 cargo 命令**务必带 `-j 2`**（本机内存约束，沿用工作区约定）。
 - 存储：初版同时支持 SQLite 与 PostgreSQL（sqlx 双后端）；自动化测试以 SQLite 为主，PG 走环境门控（`DMP_TEST_PG_URL`）。
+- 前端：Node 22+ / pnpm（锁文件 `frontend/pnpm-lock.yaml`）；`frontend/node_modules` 不入库。
 - 清理 `target/` 前先确认没有编译在跑：`pgrep -x cargo; pgrep -x rustc; pgrep -x rust-lld`；优先 `cargo clean -p <crate>`，不要删 `~/.cargo/registry`、`~/.cargo/git`。
 
 ## 5. 命令与门禁
@@ -59,10 +61,12 @@ just docs         # 文档宪法：状态块/实施块/索引/链接/代码路�
 just lint         # cargo clippy -j 2 --all-targets -- -D warnings
 just test         # cargo test -j 2
 just check        # 以上全部
+just frontend-check  # 前端 typecheck + Vitest + build（先安装 frontend 依赖）
+just frontend-e2e    # Playwright 主流程（mock API，确定性）
 ```
 
 任何任务完成前必须跑与改动范围匹配的最窄门禁；里程碑结束跑 `just check`。
-CI 定义在 `.github/workflows/ci.yml`（fmt/docs/clippy/全量测试 + PG service 跑 `pg_smoke`）。
+CI 定义在 `.github/workflows/ci.yml`（fmt/docs/clippy/全量测试 + PG service 跑 `pg_smoke` + 独立 frontend job）。
 
 ## 6. 测试策略
 
@@ -94,5 +98,5 @@ CI 定义在 `.github/workflows/ci.yml`（fmt/docs/clippy/全量测试 + PG serv
 
 ## 11. 当前下一步
 
-M1–M3 第一切片、同步器 CLI、RBAC、request_id、审计查询与 `/metrics` 已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD、投影可选应用，workspace 内的 `dmp-sync`（拉取、schema/hash 校验、本地 rs-iot apply、指数退避重试），viewer/editor/admin 权限矩阵、`users` 表与一次性 API Token、审计 actor 身份、`x-request-id`、审计查询面与 Prometheus 指标。rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：真实部署联调、OIDC/密码登录、管理 UI。
+M1–M3 第一切片、同步器 CLI、RBAC、request_id、审计查询、`/metrics` 与管理 UI 已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD、投影可选应用，workspace 内的 `dmp-sync`（拉取、schema/hash 校验、本地 rs-iot apply、指数退避重试），viewer/editor/admin 权限矩阵、`users` 表与一次性 API Token、审计 actor 身份、`x-request-id`、审计查询面与 Prometheus 指标；`frontend/` 已实现 Vue 3 管理台并完成真实 SQLite 联调。rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：OIDC/密码登录、真实部署联调与人工验收、管理 UI 后续增强（导入导出等）。
 

@@ -1,11 +1,11 @@
 # 管理 UI 原型设计（UI/UX）
 
-> **状态**：draft（静态 HTML 原型已出，待评审；前端实现未开始）
+> **状态**：partially-implemented（Vue 3 管理台已落地并接入真实 REST；OIDC/密码登录与真实部署人工验收待实施）
 > **日期**：2026-12-23
-> **实施**：未开始（原型见 `docs/prototypes/management-ui/index.html`）
-> **代码**：`docs/prototypes/management-ui/index.html`、`styles.css`、`data.js`、`app.js`
-> **测试**：原型人工走查；前端实现阶段补 Vitest + Playwright
-> **遗留**：Vue 3 + Vite 工程化、真实 API 接入、登录/OIDC、导入导出
+> **实施**：2026-12-24 完成 `frontend/`：Token 登录、总览、定位、型号/版本/资料/业务子集/标识/Bundle、厂商、品类、投影、资料、用户与审计；RBAC 全页面门控；Vitest 31 项 + Playwright 3 条主流程；与真实 SQLite 后端完成联调走查
+> **代码**：`frontend/src/`、`frontend/e2e/`、`docs/prototypes/management-ui/index.html`
+> **测试**：`frontend/src/api/client.test.ts`、`frontend/src/views/LocateView.test.ts`、`frontend/src/views/VersionDetailView.test.ts`、`frontend/src/views/UsersView.test.ts`、`frontend/e2e/management-ui.spec.ts`
+> **遗留**：OIDC/密码登录、真实部署人工验收、批量导入导出
 > **关联**：[平台范围/身份/版本](../decisions/2026-12-22-platform-scope-identity-versioning.md)、[RBAC V1](../decisions/2026-12-23-rbac-v1.md)、[详细架构设计 v1.1](2026-12-23-platform-architecture-design.md)
 
 ## 1. 目标与非目标
@@ -126,3 +126,13 @@
 - 顶栏搜索按钮或 `⌘/Ctrl+K` 打开命令面板；右上角可切换深浅色。
 
 原型为静态演示数据，不调用真实 API；后端契约以本仓 REST 文档与实现为准。
+
+## 11. 实施记录（2026-12-24）
+
+- **工程**：`frontend/` 使用 Vue 3.5 + Vite 6 + TypeScript + Pinia + Vue Router；不引入重型 UI 框架，沿用原型的语义 CSS 变量与高密度工业后台风格。
+- **API 接入**：登录调用 `GET /api/v1/me` 验证 Token 与角色；Bearer Token 保存于 `localStorage`；401 自动清理会话并回到登录页；草稿/资料/业务子集/投影写入使用 `If-Match` 与 `ETag`，412 提示刷新后重试；403 统一提示权限不足。
+- **页面覆盖**：总览（健康状态、快捷定位、最近审计、待发布草稿）、定位（unique/ambiguous/none 三态）、型号列表/详情、版本详情（点表/参数/通讯档案/JSON、草稿编辑、发布、退役、删除草稿）、厂商、品类、投影与真实 Bundle 预览、资料、用户与一次性 Token、审计。
+- **RBAC**：viewer 所有写按钮禁用并给出原因；editor 可写草稿/资料/业务子集但不能发布/退役；admin 才能发布/退役、管理用户与查看审计；非 admin 打开用户/审计页时不发送特权 API 请求。
+- **门禁**：`just frontend-check`（typecheck + Vitest + build）、`just frontend-e2e`（Playwright）；CI 增加独立 `frontend` job。Playwright 使用确定性 route mock，不依赖后端进程；真实后端联调另行以临时 SQLite 环境验证。
+- **真实联调**：2026-12-24 使用临时 SQLite 平台 + Vite 完成登录、总览、定位、型号详情、业务子集、资料、Bundle、草稿编辑/发布、投影、用户一次性 Token、审计、editor/viewer 与移动端走查；浏览器与 HTTP 4xx/5xx 均为 0。
+- **已知边界**：`/api/v1/audit` 目前只支持 `entity_type` / `entity_id` / `action` 精确过滤，UI 未虚构 actor 过滤；总览的版本聚合尚无全局统计端点，采用最多 200 型号、并发 6 的逐型号版本读取，后续可增加汇总 API；OIDC/密码登录待后续里程碑。

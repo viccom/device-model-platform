@@ -1,11 +1,11 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片、`dmp-sync` CLI、RBAC、request_id、审计查询与 `/metrics` 已落地；OIDC/UI 与真实部署验收待实施）
+> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片、`dmp-sync` CLI、RBAC、request_id、审计查询、`/metrics` 与管理 UI 已落地；OIDC/密码登录与真实部署验收待实施）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；同日完成 `dmp-sync`（workspace 独立 crate：bundle 拉取、schema/hash 预校验、原样 apply、重试与 JSON 摘要）；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
+> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；同日完成 `dmp-sync`（workspace 独立 crate：bundle 拉取、schema/hash 预校验、原样 apply、重试与 JSON 摘要）；2026-12-24 完成 Vue 3 管理 UI 与真实 SQLite 联调；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
 > **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`、`crates/dmp-sync/src/lib.rs`、`crates/dmp-sync/src/main.rs`
 > **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/m3_profiles_documents.rs`（业务子集/资料/投影开关）、`tests/sync_cli_contract.rs`（双实现 hash 锁定）、`crates/dmp-sync/tests/sync_e2e.rs`（同步器全链路/失败/重试）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
-> **遗留**：OIDC/密码登录、管理 UI、真实部署人工联调与现场验收
+> **遗留**：OIDC/密码登录、真实部署人工联调与现场验收
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）、[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)（M3 第一切片）
 > **总览与契约**：[2026-12-22-platform-architecture.md](2026-12-22-platform-architecture.md)（同步契约 §四 的权威源）
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -822,7 +822,8 @@ migrations/
 | M3（同步器已完成） | `dmp-sync` CLI：拉取/校验/重试/apply + 契约级跨仓联调 | schema/hash 失败不触达 rs-iot；幂等与 4xx/5xx 矩阵测试全绿；真实部署人工验收待做 |
 | M3（RBAC 已完成） | 三角色权限矩阵、`users` 表、一次性 API Token、审计身份 | 权限矩阵 / 用户生命周期测试全绿 |
 | M3（可观测性已完成） | `request_id` 中间件、审计查询面与 `/metrics` | `x-request-id`、审计过滤、Prometheus 指标测试全绿 |
-| M3（待实施） | 真实部署联调、OIDC/密码登录、可选管理 UI | 现场跨仓联调记录；UI 登录 |
+| M3（管理 UI 已完成） | Vue 3 管理台：Token 登录、目录/版本/投影/资料/用户/审计、RBAC 门控、Bundle 预览 | Vitest + Playwright 全绿；真实 SQLite 联调通过 |
+| M3（待实施） | 真实部署联调、OIDC/密码登录 | 现场跨仓联调记录；OIDC 登录 |
 
 ## 17. 风险与待决
 

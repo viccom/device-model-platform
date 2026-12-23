@@ -29,7 +29,7 @@
 |---|---|---|
 | [2026-12-22-platform-scope-identity-versioning.md](decisions/2026-12-22-platform-scope-identity-versioning.md) | 平台定位（型号库非资产库）、身份（`model_code` + 候选键 + OEM 等价，条码不进平台）、版本（发布不可变 + revision 单调 + 硬件 rev 触发）、投影（命名投影 + 确定性编译）、同步契约（权威源）、与 rs-iot 的边界 | **部分实施** |
 | [2026-12-23-business-profile-document-v1.md](decisions/2026-12-23-business-profile-document-v1.md) | BusinessProfile V1 选择语义（模型级、`*`/`tag:`/`semantic:`、未命中严格报错）、`extend` 不覆盖基础语义、投影 `business_profile`/`business_profiles`/`docs` 开关、Document 外链/owner/checksum/ID 规则 | **部分实施** |
-| [2026-12-23-sync-consumer-contract.md](decisions/2026-12-23-sync-consumer-contract.md) | 同步消费契约：hash 校验位置（原始 JSON，rs-iot 不重算）、rs-iot 模型新增 `provenance`/`comm_profiles`/`business_fields`/`semantic`、`sync/adopt` 替换式收编、旧版本回滚行为、`dmp-sync` 无状态 CLI 与重试语义；P3 已以平台真实 bundle 快照锁定跨仓 golden | **部分实施**（rs-iot 消费侧 P0–P3 契约级、`dmp-sync` CLI 与 RBAC 已完成；OIDC/UI 与真实部署验收待） |
+| [2026-12-23-sync-consumer-contract.md](decisions/2026-12-23-sync-consumer-contract.md) | 同步消费契约：hash 校验位置（原始 JSON，rs-iot 不重算）、rs-iot 模型新增 `provenance`/`comm_profiles`/`business_fields`/`semantic`、`sync/adopt` 替换式收编、旧版本回滚行为、`dmp-sync` 无状态 CLI 与重试语义；P3 已以平台真实 bundle 快照锁定跨仓 golden | **部分实施**（rs-iot 消费侧 P0–P3 契约级、`dmp-sync` CLI、RBAC 与管理 UI 已完成；OIDC/密码登录与真实部署验收待） |
 | [2026-12-23-rbac-v1.md](decisions/2026-12-23-rbac-v1.md) | RBAC V1：三角色权限矩阵（viewer/editor/admin）、`users` 表与一次性 API Token、保留 `auth.token` 作为 bootstrap admin、审计 actor 身份；OIDC/密码登录未实施 | **部分实施** |
 
 ## designs/ — 设计定稿（怎么做，日期命名）
@@ -38,5 +38,5 @@
 |---|---|---|
 | [2026-12-23-platform-architecture-design.md](designs/2026-12-23-platform-architecture-design.md) | 详细架构设计 v1.1：数据流（建档发布/bundle 编译/同步/检索/升级退役/数据所有权）、设备模型字段级定义（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document + 校验矩阵 + 数据类型与 OPC UA 映射 + 地址模板）、版本状态机与 content_hash、投影编译、**SQLite + PostgreSQL 双后端（自测以 SQLite 为主）**、技术选型（依赖/配置/错误模型/可观测/测试工具）、同步与检索、REST API、平台单 crate + `dmp-sync` workspace crate、非功能、测试策略、M1–M3 分期、R1–R8 风险 | **部分实施** |
 | [2026-12-22-platform-architecture.md](designs/2026-12-22-platform-architecture.md) | 架构与路线：领域模型（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document）、版本状态机、投影编译、同步契约（bundle/apply/错误码/`dmp-sync`）、多候选键检索、存储选型（SQLite + PostgreSQL）、API 草案、M0–M3 分期与风险 | **部分实施** |
-| [2026-12-23-management-ui-design.md](designs/2026-12-23-management-ui-design.md) | 管理 UI 原型设计：信息架构、关键流程、视觉令牌、9 个页面与状态、组件/交互、可访问性、Vue 3 + Vite 实现建议；配套静态 HTML 原型 `docs/prototypes/management-ui/index.html` | **讨论中** |
+| [2026-12-23-management-ui-design.md](designs/2026-12-23-management-ui-design.md) | 管理 UI 设计与实施记录：信息架构、关键流程、视觉令牌、页面与状态、组件/交互、可访问性、Vue 3 + Vite 实现与真实 API 联调；配套静态 HTML 原型 `docs/prototypes/management-ui/index.html` | **部分实施**（Vue 3 管理台与 RBAC 已落地；OIDC/真实部署验收待） |
 

@@ -3,7 +3,7 @@
 工业设备模型目录（Rust）：厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影。
 平台是**型号库**，不是设备资产库——一个模型描述一批档案基本相同的设备，设备个体归采集侧（rs-iot / 现场）。
 
-> 状态：M1–M2 已实施；M3 第一切片、同步器 CLI、RBAC、request_id/审计查询与 `/metrics` 已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id`、审计查询、Prometheus 指标、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
+> 状态：M1–M2 已实施；M3 第一切片、同步器 CLI、RBAC、request_id/审计查询、`/metrics` 与管理 UI 已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id`、审计查询、Prometheus 指标、SQLite 主测试面、PostgreSQL 可选门控、Vue 3 管理台）。OIDC/密码登录与真实部署人工验收待实施。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
 
 ## 它解决什么
 
@@ -18,6 +18,19 @@ cargo run -j 2 -- --version
 cp config.example.toml config.toml
 cargo run -j 2 -- serve   # REST API：127.0.0.1:20020
 ```
+
+## 管理前端（Vue 3）
+
+```bash
+cd frontend
+pnpm install
+pnpm dev                  # http://127.0.0.1:5275；/api 代理到 DMP_API_BASE（默认 127.0.0.1:20020）
+```
+
+- 使用平台 bootstrap `[auth].token` 或管理员创建的用户 Token 登录；角色为 viewer / editor / admin。
+- 已覆盖总览、定位、型号/版本/资料/业务子集/标识/Bundle、厂商、品类、投影、资料、用户与审计。
+- 可选环境变量：`DMP_API_BASE`（Vite 代理目标）、`VITE_API_BASE`（直接 API 基址）、`CHROME_PATH`（Playwright 本机 Chromium）。
+- 门禁：`just frontend-check`（typecheck + Vitest + build）、`just frontend-e2e`（Playwright，mock API 确定性运行）。
 
 ### 同步到本地 rs-iot
 
@@ -48,6 +61,7 @@ API 使用 Bearer Token；`/healthz`、`/readyz` 不鉴权。主要入口：
 - `GET/POST /api/v1/models/{model_code}/business-profiles`、`GET/PATCH/DELETE /api/v1/models/{model_code}/business-profiles/{profile_id}`、`POST .../publish`
 - `GET/POST /api/v1/documents`、`GET/PATCH/DELETE /api/v1/documents/{doc_id}`
 - `GET/POST /api/v1/users`、`PATCH /api/v1/users/{user_id}`、`POST /api/v1/users/{user_id}/token`（admin）
+- `GET /api/v1/me`（当前用户身份与角色）
 - `GET /api/v1/audit?entity_type=&entity_id=&action=`（admin）
 - `GET /healthz`、`GET /readyz`、`GET /metrics`（公开）
 - `GET/POST /api/v1/projections`、`GET/PATCH/DELETE /api/v1/projections/{name}/{version}`、`POST .../publish`
@@ -61,6 +75,7 @@ PostgreSQL 可选测试：`DMP_TEST_PG_URL=postgres://... just test-pg`（仅指
 - 决策：[平台范围、身份与版本](docs/decisions/2026-12-22-platform-scope-identity-versioning.md)
 - 决策：[BusinessProfile 与 Document V1](docs/decisions/2026-12-23-business-profile-document-v1.md)
 - 架构与路线：[M0–M3](docs/designs/2026-12-22-platform-architecture.md)
+- 管理 UI：[原型设计与实施记录](docs/designs/2026-12-23-management-ui-design.md)
 - 文档纪律：[conventions/documentation.md](docs/conventions/documentation.md)
 - 索引：[docs/README.md](docs/README.md)
 
