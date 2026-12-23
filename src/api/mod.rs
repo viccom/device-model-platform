@@ -6,6 +6,7 @@ mod business_profiles;
 mod categories;
 mod documents;
 mod dto;
+pub mod metrics;
 mod models;
 mod precondition;
 mod projections;
@@ -45,10 +46,12 @@ pub use dto::{
 pub struct AppState {
     pub db: Db,
     pub config: Arc<AppConfig>,
+    pub metrics: Arc<metrics::Metrics>,
 }
 
 /// 构建完整路由。`/healthz` 与 `/readyz` 不鉴权，`/api/v1` 全部要求 Bearer Token。
 pub fn router(state: AppState) -> Router {
+    let request_metrics = state.metrics.clone();
     let protected = Router::new()
         .merge(vendors::router())
         .merge(audit::router())
@@ -69,6 +72,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/metrics", get(metrics_endpoint))
         .nest("/api/v1", protected)
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(
@@ -77,6 +81,9 @@ pub fn router(state: AppState) -> Router {
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(axum::middleware::from_fn(request_id::middleware))
+        .layer(axum::middleware::from_fn(move |request, next| {
+            metrics::track(request_metrics.clone(), request, next)
+        }))
         .with_state(state)
 }
 
@@ -120,6 +127,18 @@ async fn readyz(State(state): State<AppState>) -> Response {
                 .into_response()
         }
     }
+}
+
+async fn metrics_endpoint(State(state): State<AppState>) -> Response {
+    let ready = state.db.ready().await.unwrap_or(false);
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        state.metrics.render(ready),
+    )
+        .into_response()
 }
 
 /// JSON 提取器：把 axum 的纯文本拒绝统一成平台错误体。

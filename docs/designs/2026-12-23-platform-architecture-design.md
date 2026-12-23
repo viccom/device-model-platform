@@ -1,6 +1,6 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片、`dmp-sync` CLI、RBAC、request_id 与审计查询已落地；OIDC/UI 与真实部署验收待实施）
+> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片、`dmp-sync` CLI、RBAC、request_id、审计查询与 `/metrics` 已落地；OIDC/UI 与真实部署验收待实施）
 > **日期**：2026-12-23
 > **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；同日完成 `dmp-sync`（workspace 独立 crate：bundle 拉取、schema/hash 预校验、原样 apply、重试与 JSON 摘要）；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
 > **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`、`crates/dmp-sync/src/lib.rs`、`crates/dmp-sync/src/main.rs`
@@ -676,7 +676,7 @@ format = "text"                    # text | json
 - `tracing` 结构化日志：`request_id`、method、path、status、latency_ms；`x-request-id` 响应头回传。
 - `GET /healthz`（进程存活）、`GET /readyz`（DB 可连 + migration 已应用）。
 - 审计：`audit_log` 记录所有写操作；`GET /api/v1/audit`（admin）可按 `entity_type`/`entity_id`/`action` 过滤查询。
-- `/metrics` 仍为 M3 可选项，未实现。
+- `GET /metrics`（公开，Prometheus 文本格式）：构建版本、uptime、readiness、HTTP 请求总数、in-flight、4xx/5xx 计数。
 
 ### 9.7 测试工具
 
@@ -738,6 +738,7 @@ format = "text"                    # text | json
 | PATCH | `/api/v1/users/{user_id}` | 改显示名 / 角色 / 禁用（admin；不能禁用自己） |
 | POST | `/api/v1/users/{user_id}/token` | 轮换 API Token（admin） |
 | GET | `/api/v1/audit?entity_type=&entity_id=&action=` | 审计查询（admin，倒序分页） |
+| GET | `/metrics` | Prometheus 文本指标（公开，供抓取） |
 | GET | `/api/v1/sync/bundle?projection=&models=&vendor=&include_retired=` | 编译 bundle |
 | GET | `/api/v1/search?q=` | 多候选键检索（三态） |
 | GET | `/healthz` / `/readyz` | 存活 / 就绪 |
@@ -807,6 +808,7 @@ migrations/
 - **同步器**：真实 mock HTTP server 覆盖 schema/hash/provenance 一致性先校验、bundle 字节透传、幂等 skipped、4xx 不重试、传输/5xx 重试；平台侧 `tests/sync_cli_contract.rs` 锁定 canonical JSON/hash 两份实现一致。
 - **并发**：唯一约束兜底（双开 draft 分配 revision、并发 publish）。
 - **PG（可选门控）**：`DMP_TEST_PG_URL` 设置时运行同一套 store/API 测试；`DMP_REQUIRE_PG=1` 时缺失即失败；默认 `just check` 不跑 PG。
+- **CI**：`.github/workflows/ci.yml` 执行 fmt/docs/clippy/全量测试，并用 `postgres:16` service 跑 `pg_smoke`（`DMP_REQUIRE_PG=1`）。
 - **禁止**：永真测试、只测实现细节的测试。
 
 ## 16. 分期与验收
@@ -819,7 +821,7 @@ migrations/
 | M3（第一切片已完成） | BusinessProfile、Document、投影可选应用 | 业务子集/资料 API 与投影开关测试全绿 |
 | M3（同步器已完成） | `dmp-sync` CLI：拉取/校验/重试/apply + 契约级跨仓联调 | schema/hash 失败不触达 rs-iot；幂等与 4xx/5xx 矩阵测试全绿；真实部署人工验收待做 |
 | M3（RBAC 已完成） | 三角色权限矩阵、`users` 表、一次性 API Token、审计身份 | 权限矩阵 / 用户生命周期测试全绿 |
-| M3（可观测性已完成） | `request_id` 中间件与审计查询面 | `x-request-id` 响应头/trace 字段、审计过滤测试全绿；`/metrics` 待定 |
+| M3（可观测性已完成） | `request_id` 中间件、审计查询面与 `/metrics` | `x-request-id`、审计过滤、Prometheus 指标测试全绿 |
 | M3（待实施） | 真实部署联调、OIDC/密码登录、可选管理 UI | 现场跨仓联调记录；UI 登录 |
 
 ## 17. 风险与待决

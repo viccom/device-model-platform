@@ -48,6 +48,7 @@ impl TestApp {
         let app = router(AppState {
             db: db.clone(),
             config: std::sync::Arc::new(config),
+            metrics: device_model_platform::api::metrics::Metrics::new(),
         });
         Self {
             app,
@@ -170,6 +171,28 @@ impl TestApp {
     pub async fn patch_if_match(&self, uri: &str, body: Value, etag: &str) -> TestResponse {
         self.request_full(Method::PATCH, uri, Some(body), Some(TOKEN), Some(etag))
             .await
+    }
+
+    pub async fn get_text(&self, uri: &str) -> (StatusCode, HeaderMap, String) {
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .body(Body::empty())
+            .expect("request");
+        let response = self.app.clone().oneshot(request).await.expect("response");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (
+            status,
+            headers,
+            String::from_utf8_lossy(&bytes).into_owned(),
+        )
     }
 }
 

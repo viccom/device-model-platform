@@ -66,6 +66,8 @@ WantedBy=multi-user.target
 
 反向代理：Nginx/Caddy/1Panel 终结 TLS，反代到 `127.0.0.1:20020`；保留 `Authorization` 头。
 
+监控抓取：`GET http://127.0.0.1:20020/metrics`（Prometheus 文本格式，公开端点；生产上由反向代理限制来源网段）。
+
 ## 4. 同步器
 
 ```bash

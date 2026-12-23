@@ -51,6 +51,7 @@ async fn serve(config_path: PathBuf) -> anyhow::Result<()> {
     let state = AppState {
         db,
         config: Arc::new(config.clone()),
+        metrics: api::metrics::Metrics::new(),
     };
     let app = api::router(state);
     let listener = tokio::net::TcpListener::bind(&config.server.bind)

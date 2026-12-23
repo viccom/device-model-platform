@@ -51,6 +51,27 @@ async fn api_rejects_missing_bearer_token() {
 }
 
 #[tokio::test]
+async fn metrics_endpoint_exposes_prometheus_text() {
+    let app = TestApp::new().await;
+    let (status, _) = app
+        .request(Method::GET, "/api/v1/vendors", None, None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, headers, text) = app.get_text("/metrics").await;
+    assert_eq!(status, StatusCode::OK);
+    let content_type = headers
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert!(content_type.starts_with("text/plain"), "{content_type}");
+    assert!(text.contains("device_model_platform_build_info"));
+    assert!(text.contains("device_model_platform_http_requests_total"));
+    assert!(text.contains("device_model_platform_http_4xx_total 1"));
+    assert!(text.contains("device_model_platform_ready 1"));
+}
+
+#[tokio::test]
 async fn vendor_category_model_crud_and_candidate_search_flow() {
     let app = TestApp::new().await;
 

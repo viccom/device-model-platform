@@ -1,6 +1,6 @@
 # device-model-platform — 项目规则（Codex）
 
-> 状态：M1–M2 已实施；M3 已实施第一切片、同步器 CLI、RBAC、request_id 与审计查询（BusinessProfile/Document CRUD、投影可选应用、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id` 与审计查询、rs-iot P3 契约级 golden 联调；OIDC/UI 与真实部署验收待实施）。
+> 状态：M1–M2 已实施；M3 已实施第一切片、同步器 CLI、RBAC、request_id、审计查询与 `/metrics`（BusinessProfile/Document CRUD、投影可选应用、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id`、审计查询、Prometheus 指标、rs-iot P3 契约级 golden 联调；OIDC/UI 与真实部署验收待实施）。
 > 本文件是项目级硬约束；`docs/` 是设计与决策说明。冲突时以本文件、`docs/decisions/` 与 `docs/designs/` 为准。
 > 工程纪律沿用 rs-iot 仓库（cargo `-j 2`、文档宪法、TDD、证据三态）；本文只写本仓特有事实。
 
@@ -62,6 +62,7 @@ just check        # 以上全部
 ```
 
 任何任务完成前必须跑与改动范围匹配的最窄门禁；里程碑结束跑 `just check`。
+CI 定义在 `.github/workflows/ci.yml`（fmt/docs/clippy/全量测试 + PG service 跑 `pg_smoke`）。
 
 ## 6. 测试策略
 
@@ -93,5 +94,5 @@ just check        # 以上全部
 
 ## 11. 当前下一步
 
-M1–M3 第一切片、同步器 CLI、RBAC、request_id 与审计查询已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD、投影可选应用，workspace 内的 `dmp-sync`（拉取、schema/hash 校验、本地 rs-iot apply、指数退避重试），viewer/editor/admin 权限矩阵、`users` 表与一次性 API Token、审计 actor 身份、`x-request-id` 与审计查询面。rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：真实部署联调、OIDC/密码登录、管理 UI、`/metrics`。
+M1–M3 第一切片、同步器 CLI、RBAC、request_id、审计查询与 `/metrics` 已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD、投影可选应用，workspace 内的 `dmp-sync`（拉取、schema/hash 校验、本地 rs-iot apply、指数退避重试），viewer/editor/admin 权限矩阵、`users` 表与一次性 API Token、审计 actor 身份、`x-request-id`、审计查询面与 Prometheus 指标。rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：真实部署联调、OIDC/密码登录、管理 UI。
 
