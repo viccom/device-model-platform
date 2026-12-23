@@ -1,6 +1,6 @@
 # device-model-platform — 项目规则（Codex）
 
-> 状态：M1–M2 已实施；M3 第一切片已实施（BusinessProfile/Document CRUD + 投影可选应用；同步器/RBAC/UI 待实施）。
+> 状态：M1–M2 已实施；M3 第一切片已实施（BusinessProfile/Document CRUD + 投影可选应用 + rs-iot P3 契约级 golden 联调；同步器 CLI/RBAC/UI 与真实部署验收待实施）。
 > 本文件是项目级硬约束；`docs/` 是设计与决策说明。冲突时以本文件、`docs/decisions/` 与 `docs/designs/` 为准。
 > 工程纪律沿用 rs-iot 仓库（cargo `-j 2`、文档宪法、TDD、证据三态）；本文只写本仓特有事实。
 
@@ -92,5 +92,5 @@ just check        # 以上全部
 
 ## 11. 当前下一步
 
-M1–M3 第一切片已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD 与投影可选应用。下一步 M3：同步器与 rs-iot 联调、RBAC/OIDC、管理 UI。
+M1–M3 第一切片已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD 与投影可选应用；rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：同步器 CLI、真实部署联调、RBAC/OIDC、管理 UI。
 

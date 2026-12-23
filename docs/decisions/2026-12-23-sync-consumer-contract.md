@@ -1,11 +1,11 @@
 # 同步消费契约：hash 校验位置、rs-iot 模型字段与替换式 adopt
 
-> **状态**：partially-implemented（契约已定稿；rs-iot 消费侧 P0–P2 已落地，平台同步器与 rs-iot P3 待实施）
+> **状态**：partially-implemented（契约已定稿；rs-iot 消费侧 P0–P3 契约级已落地；平台同步器 CLI/RBAC/UI 与真实部署联调待实施）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成契约定稿；同日 rs-iot 消费侧 P0/P1 落地（`provenance`/`semantic`/`comm_profiles`/`business_fields`、`set_models_batch`、`model/sync.rs`、`routes_sync` 五端点、只读闸、`model_sync_e2e`），随后完成 P2（前端只读态/升级向导 + `devreg/retarget`）与平台 `server.public_url` → `provenance.source_url`
+> **实施**：2026-12-23 完成契约定稿；同日 rs-iot 消费侧 P0/P1 落地（`provenance`/`semantic`/`comm_profiles`/`business_fields`、`set_models_batch`、`model/sync.rs`、`routes_sync` 五端点、只读闸、`model_sync_e2e`），随后完成 P2（前端只读态/升级向导 + `devreg/retarget`）、平台 `server.public_url` → `provenance.source_url`，以及 P3 契约级联调（平台 TestApp 实际 `rs-iot-edge@3` bundle 快照 → rs-iot apply/status golden；MCP 平台元数据原样透传）
 > **代码**：`src/projection/mod.rs`（bundle 编译）；消费侧在 rs-iot 仓库（跨仓）：`model/types.rs`、`model/store.rs`、`model/sync.rs`、`api/routes_sync.rs`、`api/routes_model.rs`、`api/routes_discovery.rs`
-> **测试**：rs-iot 仓库（跨仓）`model_sync_e2e.rs` 与 `model/sync.rs` 内单测；本仓 `src/projection/mod.rs` 内 bundle golden 测试
-> **遗留**：平台同步器 CLI、跨仓联调、rs-iot P3
+> **测试**：rs-iot 仓库（跨仓）的 model_sync_e2e.rs、model_sync_projection_e2e.rs、sync_projection.json 与 model/sync.rs 内单测；本仓 `src/projection/mod.rs` 内 bundle golden 测试、`tests/m2_versions.rs` 的 source_url/content_hash 断言
+> **遗留**：平台同步器 CLI、RBAC/OIDC、管理 UI、真实部署人工联调（现场 bundle 下发 + rs-iot sync/status 核对）
 > **关联**：[平台范围/身份/版本](2026-12-22-platform-scope-identity-versioning.md)、[BusinessProfile/Document V1](2026-12-23-business-profile-document-v1.md)、[架构与路线](../designs/2026-12-22-platform-architecture.md)、[详细架构设计 v1.1](../designs/2026-12-23-platform-architecture-design.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md` 与 `docs/designs/2026-12-22-device-model-platform-sync-plan.md`
 
