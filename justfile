@@ -33,3 +33,14 @@ test-pg:
     @test -n "$$DMP_TEST_PG_URL" || { echo "DMP_TEST_PG_URL is not set"; exit 1; }
     cargo test -j 2 --test pg_smoke -- --ignored --test-threads=1
 
+# 管理前端（Vue 3 + Vite）：先执行 `pnpm --dir frontend install --frozen-lockfile`。
+[group('frontend')]
+frontend-check:
+    pnpm --dir frontend typecheck
+    pnpm --dir frontend test
+    pnpm --dir frontend build
+
+[group('frontend')]
+frontend-e2e:
+    pnpm --dir frontend e2e
+
