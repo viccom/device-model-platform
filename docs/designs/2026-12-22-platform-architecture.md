@@ -8,6 +8,7 @@
 > **遗留**：全部（M1–M3 未实施）
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
+> **详细设计**：[2026-12-23-platform-architecture-design.md](2026-12-23-platform-architecture-design.md)（v1，评审中）
 
 **Goal:** 建一个版本化的工业设备模型目录——厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影——向 rs-iot 等消费方输出确定性的编译产物。
 
@@ -105,15 +106,9 @@ draft ──publish──> published ──retire──> retired
 - 结果三态：**唯一命中 / 多候选 / 未命中**。多候选必须人工确认，不做静默猜测。
 - 别名与 OEM 等价是检索的一等公民。
 
-## 六、存储选型（待裁决）
+## 六、存储选型（2026-12-23 已裁决）
 
-| 候选 | 适用 | 代价 |
-|---|---|---|
-| SQLite + sqlx | 单机目录、易备份、万级模型足够 | 多用户并发写弱 |
-| Postgres | 多站点 / 多用户 / 后续 SaaS | 运维成本 |
-| lux | 与 rs-iot 同栈 | KV 模型不适合关系型目录查询 |
-
-**建议**：M1–M2 用 SQLite + sqlx（零运维、单文件备份）；出现多站点并发写需求时再评估 Postgres。**未裁决**，M1 开工前定。
+**初版同时支持 SQLite 与 PostgreSQL**（sqlx 双后端）；自动化测试以 SQLite 为主，PG 走环境门控的可选集成测试。双后端的方言处理、迁移与表结构细化见 [2026-12-23-platform-architecture-design.md](2026-12-23-platform-architecture-design.md) §8/§9。
 
 ## 七、API 面（草案，M1 起落地）
 

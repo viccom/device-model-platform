@@ -8,7 +8,7 @@
 
 | 主题 | 决策（why） | 设计（build） | 代码 | 测试 |
 |---|---|---|---|---|
-| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**待实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**待实施**） | `src/lib.rs`、`src/main.rs`（M0 骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/api/`（拟建） | 计划新增 `tests/`（拟建） |
+| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**待实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**待实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**待实施**） | `src/lib.rs`、`src/main.rs`（M0 骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/api/`（拟建） | 计划新增 `tests/`（拟建） |
 
 ## conventions/ — 规范约束（必须遵守）
 
@@ -26,5 +26,6 @@
 
 | 文档 | 说明 | 状态 |
 |---|---|---|
+| [2026-12-23-platform-architecture-design.md](designs/2026-12-23-platform-architecture-design.md) | 详细架构设计 v1.1：数据流（建档发布/bundle 编译/同步/检索/升级退役/数据所有权）、设备模型字段级定义（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document + 校验矩阵 + 数据类型与 OPC UA 映射 + 地址模板）、版本状态机与 content_hash、投影编译、**SQLite + PostgreSQL 双后端（自测以 SQLite 为主）**、技术选型（依赖/配置/错误模型/可观测/测试工具）、同步与检索、REST API、单 crate 分层模块、非功能、测试策略、M1–M3 分期、R1–R8 风险 | **待实施** |
 | [2026-12-22-platform-architecture.md](designs/2026-12-22-platform-architecture.md) | 架构与路线：领域模型（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document）、版本状态机、投影编译、同步契约（bundle/apply/错误码）、多候选键检索、存储选型（待裁决）、API 草案、M0–M3 分期与风险 | **待实施** |
 

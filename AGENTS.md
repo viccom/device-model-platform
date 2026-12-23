@@ -23,7 +23,8 @@
 1. `AGENTS.md`（本文件）
 2. `docs/decisions/2026-12-22-platform-scope-identity-versioning.md`
 3. `docs/designs/2026-12-22-platform-architecture.md`
-4. `docs/conventions/documentation.md`
+4. `docs/designs/2026-12-23-platform-architecture-design.md`（详细架构设计 v1.1）
+5. `docs/conventions/documentation.md`
 
 ## 3. 目录
 
@@ -46,6 +47,7 @@ device-model-platform/
 
 - 工具链钉 `1.100.1`（`rust-toolchain.toml`），与 rs-iot 同版。
 - 所有 cargo 命令**务必带 `-j 2`**（本机内存约束，沿用工作区约定）。
+- 存储：初版同时支持 SQLite 与 PostgreSQL（sqlx 双后端）；自动化测试以 SQLite 为主，PG 走环境门控（`DMP_TEST_PG_URL`）。
 - 清理 `target/` 前先确认没有编译在跑：`pgrep -x cargo; pgrep -x rustc; pgrep -x rust-lld`；优先 `cargo clean -p <crate>`，不要删 `~/.cargo/registry`、`~/.cargo/git`。
 
 ## 5. 命令与门禁
