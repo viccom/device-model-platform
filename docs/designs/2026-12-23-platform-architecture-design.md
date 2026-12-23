@@ -1,11 +1,11 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片已落地，同步/RBAC/UI 待实施）
+> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片与 `dmp-sync` CLI 已落地；RBAC/UI 与真实部署验收待实施）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
-> **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`
-> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/m3_profiles_documents.rs`（业务子集/资料/投影开关）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
-> **遗留**：M3（同步器与 rs-iot 联调、RBAC/OIDC、管理 UI）
+> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；同日完成 `dmp-sync`（workspace 独立 crate：bundle 拉取、schema/hash 预校验、原样 apply、重试与 JSON 摘要）；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
+> **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`、`crates/dmp-sync/src/lib.rs`、`crates/dmp-sync/src/main.rs`
+> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/m3_profiles_documents.rs`（业务子集/资料/投影开关）、`tests/sync_cli_contract.rs`（双实现 hash 锁定）、`crates/dmp-sync/tests/sync_e2e.rs`（同步器全链路/失败/重试）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
+> **遗留**：RBAC/OIDC、管理 UI、真实部署人工联调与现场验收
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）、[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)（M3 第一切片）
 > **总览与契约**：[2026-12-22-platform-architecture.md](2026-12-22-platform-architecture.md)（同步契约 §四 的权威源）
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -24,7 +24,7 @@
 | # | 事项 | 本版建议 |
 |---|---|---|
 | A2 | 同步方向 | 边缘侧主动拉取 bundle（平台无需入站可达边缘） |
-| A3 | 代码组织 | 单 crate + 分层模块（domain/store/projection/search/api） |
+| A3 | 代码组织 | 平台服务单 crate + 分层模块（domain/store/projection/search/api）；同步器为独立 `crates/dmp-sync` crate |
 | A4 | 业务子集 BusinessProfile | 进领域模型，落地排 M3 |
 | A5 | 认证 | V1 单租户 API Token + 反向代理 TLS；用户/RBAC/OIDC 排 M3 |
 | A6 | 资料 Document | V1 只存外链 + 校验和，不托管文件本体 |
@@ -86,7 +86,7 @@
 
 - 平台是**中心服务**：单进程二进制 + 一个数据库（SQLite 文件或 PG 实例）；默认监听 `127.0.0.1`，由反向代理提供 TLS。
 - 平台**不直连** rs-iot，也不访问 rs-iot 的 lux；交付只走 bundle。
-- 同步器是独立角色（可做成 CLI 或 rs-iot 的一个可选组件），负责拉取、校验、重试、调用本地 rs-iot 的 `sync/apply`。
+- 同步器 `dmp-sync` 是独立 CLI crate（不嵌入平台或 rs-iot），负责拉取、校验、重试、调用本地 rs-iot 的 `sync/apply`。
 - 管理前端（Vue 3 + Vite，后续）只调平台 REST，不碰数据库。
 
 ## 4. 数据流
@@ -158,6 +158,10 @@ GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3,...
             → set_models_batch（单次 cache::reload）→ 设备 devreg pin 到该版本
 ```
 
+- **同步器实现**：`crates/dmp-sync` 二进制 `dmp-sync`；平台 URL/token、projection、可选 models/vendor/category/include_retired、rs-iot URL/token 均由参数或 `DMP_SYNC_*` 环境变量提供。
+- **先校验后 apply**：同步器先验证 envelope `schema == 1`、bundle `projection` 与请求一致、每个模型 `model_id == source_id@source_revision` 且 `provenance.projection` 与 envelope 一致、每个模型 `content_hash`（对原始模型 JSON 去 `provenance` 复算），全部通过后才把平台原始 bundle 字节 POST 给 rs-iot；schema/hash/provenance 一致性失败不会触达 rs-iot，也不重试。
+- **重试语义**：仅传输错误、408、429、5xx 重试（默认初始尝试 + 3 次，指数退避）；其它 4xx 立即失败。POST 重试依赖 rs-iot 的幂等 `apply`。
+- **输出**：成功 stdout 输出 JSON 摘要（projection/fetched/applied/skipped）；失败 stderr 输出 JSON 错误并非零退出；不打印 token。
 - **无反向写**：V1 rs-iot 不向平台回写任何数据（发现队列、现场覆盖都不上传）。
 - 平台不可达时，rs-iot 继续用已物化的模型运行；同步器重试即可。
 - `retire` 只改平台状态；rs-iot 侧按引用守卫决定能否删除（有设备引用 → 409）。
@@ -514,6 +518,8 @@ DeviceModel:    active ──deprecate──▶ deprecated
 4. 组装 rs-iot `DeviceModel` 形态：`model_id = model_code@revision`、`vendor`、`model_no`、`category`、`params`（仅名字）、`tags`。
 5. 规范化 JSON → 计算 `content_hash`（只覆盖模型不可变核心，含 `business_fields`）。
 6. 加 `provenance`（`source=platform`、`source_id`、`source_version`、`source_revision`、`projection`、`synced_at`、`content_hash`、`source_url?`）。配置 `[server].public_url` 时写入 `source_url = <public_url>/api/v1/models/<model_code>`；未配置则省略。
+   - `source_version` 取版本 `label`（如「2024 年款」），是自由标签**不是 semver**；需要 semver 语义时由平台治理约定，字段本身不做版本比较。
+   - `synced_at` = bundle 的 `generated_at`（编译时刻），**不是**消费端实际写入时刻；bundle 缓存后延迟 apply 时二者会偏离。
 7. 资料 / profile 定义等可变或可增长信息放入 envelope `attachments`（不进模型 JSON、不进 hash）。
 8. 包进 envelope：`{ schema: 1, projection: "name@version", generated_at, models: [...], attachments?: {...} }`。
 
@@ -571,7 +577,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 | `model_identifiers` | `id` | model_code, scheme, issuer, value_norm, note | `UNIQUE(scheme, issuer, value_norm)`；`idx(value_norm)` |
 | `model_aliases` | `(alias_norm, model_code)` | model_code, alias_norm | `UNIQUE(alias_norm, model_code)`；`idx(model_code)` |
 | `model_versions` | `(model_code, revision)` | label, status, hardware_rev, firmware_range, compat_json, content_json (TEXT), content_hash, edit_version, timestamps | `idx(model_code, status)`；`UNIQUE(model_code, revision)` |
-| `tag_index` | `(model_code, revision, tag_name)` | semantic, data_type, unit, rw | 发布时物化；`idx(semantic)` |
+| `tag_index` | `(model_code, revision, tag_name)` | semantic, data_type, unit, rw | 发布时物化；**V1 预留派生索引，当前无读路径**；`idx(semantic)` 供未来语义检索 |
 | `business_profiles` | `(model_code, profile_id)` | name, select_json, extend_json, status, desc | |
 | `projections` | `(name, version)` | output_schema, rules_json, status, content_hash | |
 | `documents` | `doc_id` | owner_type, owner_id, doc_type, title, version, lang, uri, checksum, notes | `idx(owner_type, owner_id)` |
@@ -668,7 +674,7 @@ format = "text"                    # text | json
 
 - `tracing` 结构化日志：`request_id`、method、path、status、latency_ms。
 - `GET /healthz`（进程存活）、`GET /readyz`（DB 可连 + migration 已应用）。
-- 审计表 `audit_log` 记录所有写操作；M3 视需要加 `/metrics`。
+- 审计表 `audit_log` 记录所有写操作（**V1 只写，尚无查询 API**）；M3 视需要加 `/metrics` 与审计查询面。
 
 ### 9.7 测试工具
 
@@ -683,7 +689,9 @@ format = "text"                    # text | json
 - **幂等**：按 `model_code + revision + content_hash`；同版本同 hash 跳过，同版本不同 hash 拒绝（`immutability_violation`）。
 - **退役**：平台状态只标 `retired`；rs-iot 侧按引用守卫决定能否删。
 - **离线**：bundle 可缓存；rs-iot 不依赖平台在线运行。
-- **同步器**：独立 CLI/组件（M3），负责 TLS 拉取、schema 校验、原始 JSON hash 复核、重试与调用本地 rs-iot `/api/v1/sync/apply`。
+- **同步器**：独立 CLI `dmp-sync`（M3 已落地），负责 TLS 拉取、schema 校验、原始 JSON hash 复核、重试与调用本地 rs-iot `/api/v1/sync/apply`。
+- **同步器参数**：`--platform-url`/`DMP_SYNC_PLATFORM_URL`、`--platform-token`/`DMP_SYNC_PLATFORM_TOKEN`、`--projection`、`--models`、`--vendor`、`--category`、`--include-retired`、`--rsiot-url`、`--rsiot-token`、`--timeout-secs`、`--retries`、`--retry-base-ms`。
+- **失败语义**：schema/hash 错误与其它 4xx 立即失败；传输错误、408、429、5xx 按指数退避重试；成功/失败均输出单行 JSON 供 systemd/cron 采集。
 - **adopt 语义**：`sync/adopt` 用平台 bundle 模型替换同 id 本地记录（要求 `model_id == source_id@revision` 且引用设备预检通过），不是给任意旧本地模型原地挂 provenance。
 
 ## 11. 检索与定位
@@ -744,27 +752,36 @@ format = "text"                    # text | json
 
 ## 13. 模块结构（Rust）
 
-单 crate + 分层模块（A3）：
+平台服务单 crate + 分层模块，同步器独立 crate（A3）：
 
 ```text
+Cargo.toml               workspace root（同时包含平台 package 与 dmp-sync member）
+crates/dmp-sync/
+  src/lib.rs             拉取、schema/hash 校验、HTTP apply、重试
+  src/main.rs            clap CLI 与 JSON 输出
+  tests/sync_e2e.rs      mock platform + mock rs-iot 端到端测试
 src/
   main.rs            启动：配置 → DB connect/migrate → router → graceful shutdown
   lib.rs             对外导出
   config.rs          AppConfig（TOML + 环境变量覆盖）
   error.rs           统一错误类型（thiserror）+ API 错误映射
   domain/            纯领域：实体、校验、检索结果类型（无 I/O）
-    validate.rs vendor.rs category.rs model.rs search.rs
+    mod.rs addr_validator.rs business_profile.rs canonical.rs category.rs
+    document.rs model.rs projection.rs search.rs validate.rs vendor.rs version.rs
   store/             仓储 + 迁移（SQLite / PostgreSQL 双后端）
-    mod.rs db.rs audit.rs vendor.rs category.rs model.rs search.rs
+    mod.rs db.rs audit.rs business_profile.rs category.rs document.rs
+    model.rs projection.rs search.rs vendor.rs version.rs
   api/               axum 路由、DTO、鉴权、健康检查
-    mod.rs auth.rs dto.rs vendors.rs categories.rs models.rs search.rs
-  projection/        投影求值、规范化 JSON、content_hash、bundle 编译
+    mod.rs auth.rs precondition.rs dto.rs vendors.rs categories.rs models.rs
+    versions.rs projections.rs business_profiles.rs documents.rs search.rs sync.rs
+  projection/        投影求值与 bundle 编译（canonical/hash 定义在 domain）
+    mod.rs
 migrations/
   sqlite/            0001_init.sql
   postgres/          0001_init.sql
 ```
 
-依赖方向：`api → domain/store`；`store → domain`；`projection → domain`；`domain` 不依赖任何下层。禁止反向依赖。
+依赖方向：`api → domain/store/projection`；`store → domain`；`projection → domain`；`domain` 不依赖任何下层。规范化 JSON 与 `content_hash` 的权威定义在 `domain::canonical`（`store` 与 `projection` 共用，避免 `store → projection` 反向依赖）。`dmp-sync` 不依赖平台服务 crate（自带契约算法，并由平台根包的 dev-dependency 测试锁定一致性）；平台服务运行时不依赖同步器。
 
 ## 14. 非功能设计
 
@@ -781,6 +798,7 @@ migrations/
 - **默认（SQLite）**：`just check` 全部跑 SQLite 临时文件库；覆盖 domain 单测、store 集成、API e2e、golden。
 - **纯函数**：不变量、状态机、revision 分配、候选键归一化、规范化与 hash——TDD 密集区。
 - **golden**：同一版本 + 投影 → 逐字节确定的 JSON 与 hash。
+- **同步器**：真实 mock HTTP server 覆盖 schema/hash/provenance 一致性先校验、bundle 字节透传、幂等 skipped、4xx 不重试、传输/5xx 重试；平台侧 `tests/sync_cli_contract.rs` 锁定 canonical JSON/hash 两份实现一致。
 - **并发**：唯一约束兜底（双开 draft 分配 revision、并发 publish）。
 - **PG（可选门控）**：`DMP_TEST_PG_URL` 设置时运行同一套 store/API 测试；`DMP_REQUIRE_PG=1` 时缺失即失败；默认 `just check` 不跑 PG。
 - **禁止**：永真测试、只测实现细节的测试。
@@ -793,7 +811,8 @@ migrations/
 | M1（已完成） | 配置/双后端 store + migrations、Vendor/Category/DeviceModel CRUD、候选键/别名/OEM、检索三态、API Token、审计基本盘 | SQLite 单测 + API e2e 全绿；检索 golden |
 | M2（已完成） | ModelVersion 生命周期（draft/publish/retire）、content 快照与 hash、Projection 编译、bundle 端点、协议地址校验器（modbus/opcua） | golden 字节一致；并发发布唯一约束验证；PG 可选测试可跑 |
 | M3（第一切片已完成） | BusinessProfile、Document、投影可选应用 | 业务子集/资料 API 与投影开关测试全绿 |
-| M3（待实施） | 同步器与 rs-iot 联调、用户/RBAC（或 OIDC）、可选管理 UI | 跨仓联调记录；权限矩阵 |
+| M3（同步器已完成） | `dmp-sync` CLI：拉取/校验/重试/apply + 契约级跨仓联调 | schema/hash 失败不触达 rs-iot；幂等与 4xx/5xx 矩阵测试全绿；真实部署人工验收待做 |
+| M3（待实施） | 真实部署联调、用户/RBAC（或 OIDC）、可选管理 UI | 现场跨仓联调记录；权限矩阵 |
 
 ## 17. 风险与待决
 

@@ -1,11 +1,11 @@
 # BusinessProfile 与 Document V1：选择语义、资料边界与 bundle 可选字段
 
-> **状态**：partially-implemented（M3 第一切片已落地；同步器/RBAC/UI 未开始）
+> **状态**：partially-implemented（M3 第一切片与 `dmp-sync` 已落地；RBAC/UI 与真实部署验收未开始）
 > **日期**：2026-12-23
 > **实施**：2026-12-23 完成 BusinessProfile/Document 领域、双后端迁移、CRUD、发布冻结、投影可选应用与资料下发开关；同日深度审查修复：attachments 移出 content_hash、draft 删除、约束迁移 0006
 > **代码**：`src/domain/business_profile.rs`、`src/domain/document.rs`、`src/store/business_profile.rs`、`src/store/document.rs`、`src/api/business_profiles.rs`、`src/api/documents.rs`、`src/projection/mod.rs`、`migrations/sqlite/0005_m3_profiles_documents.sql`、`migrations/postgres/0005_m3_profiles_documents.sql`
 > **测试**：`tests/m3_profiles_documents.rs`、`src/domain/business_profile.rs` 内单测、`src/domain/document.rs` 内单测
-> **遗留**：同步器与 rs-iot 联调、用户/RBAC/OIDC、管理 UI；BusinessProfile 的跨版本治理策略仍按本 ADR 的模型级语义执行
+> **遗留**：真实部署联调、用户/RBAC/OIDC、管理 UI；BusinessProfile 的跨版本治理策略仍按本 ADR 的模型级语义执行
 > **关联**：[平台范围/身份/版本](2026-12-22-platform-scope-identity-versioning.md)、[架构与路线](../designs/2026-12-22-platform-architecture.md)、[详细架构设计 v1.1](../designs/2026-12-23-platform-architecture-design.md)
 
 ## 1. 问题

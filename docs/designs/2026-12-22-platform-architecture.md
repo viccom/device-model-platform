@@ -1,11 +1,11 @@
 # 设备模型平台架构与路线（M0–M3）
 
-> **状态**：partially-implemented（M0–M2 已落地；M3 第一切片已落地，同步/RBAC/UI 待实施）
+> **状态**：partially-implemented（M0–M2 已落地；M3 第一切片与 `dmp-sync` CLI 已落地；RBAC/UI 与真实部署验收待实施）
 > **日期**：2026-12-22
-> **实施**：M0 仓库骨架与门禁；2026-12-23 完成 M1 目录/检索、M2 版本生命周期/投影 bundle、M3 第一切片 BusinessProfile/Document
-> **代码**：`src/lib.rs`、`src/main.rs`、`src/config.rs`、`src/domain/`、`src/store/`、`src/api/`
-> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/pg_smoke.rs`
-> **遗留**：M3 同步器/RBAC/UI
+> **实施**：M0 仓库骨架与门禁；2026-12-23 完成 M1 目录/检索、M2 版本生命周期/投影 bundle、M3 第一切片 BusinessProfile/Document 与 `dmp-sync` 同步器 CLI
+> **代码**：`src/lib.rs`、`src/main.rs`、`src/config.rs`、`src/domain/`、`src/store/`、`src/api/`、`crates/dmp-sync/src/lib.rs`、`crates/dmp-sync/src/main.rs`
+> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/sync_cli_contract.rs`、`crates/dmp-sync/tests/sync_e2e.rs`、`tests/pg_smoke.rs`
+> **遗留**：RBAC/OIDC/UI 与真实部署人工验收
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)
 > **决策**：[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -86,10 +86,13 @@ draft ──publish──> published ──retire──> retired
 }
 ```
 
+envelope 另含 `schema`（当前为 `1`，同步器与消费方按此版本拒绝不认识的新版本）与 `generated_at`（编译时刻）；完整示例见 §4.4。
+
 ### 4.2 平台义务
 
 1. **版本单调**：同一 `source_id` 的 `revision` 只增不减、永不复用。
 2. **发布后不可变**：同一 `revision` 的模型 JSON 逐字节稳定；消费方以 `content_hash` 复核，冲突即拒绝。`content_hash` 只覆盖模型不可变核心；资料 / profile 定义等可变信息作为 envelope `attachments` sidecar 下发，不进入模型 JSON 或 hash。**校验位置**：同步器与 rs-iot 入口对原始 bundle JSON 复核；rs-iot 不基于本地 `DeviceModel` 重序列化重算（其缺省字段会补 `null`，口径不同），`provenance.content_hash` 原样保存用于幂等/冲突比较。
+   - **两条 hash 血缘**：`model_versions.content_hash`（version_hash，`VersionContent` 快照，防库内篡改）与 `provenance.content_hash`（projection_hash，投影编译产物，供消费端幂等）同名不同义、同 revision 必不同；详见 [同步消费契约](../decisions/2026-12-23-sync-consumer-contract.md) D1。
 3. **投影裁剪**：按 §三规则，不下发文档 / 业务扩展 / 条码规则 / 品类树。
 4. **`model_id` 形态**：`<model_code>@<revision>`；`model_code` 必须 slug 化（不能含 `.`，因消费方 `valid_id` 禁 `.`）。
 
@@ -129,6 +132,13 @@ draft ──publish──> published ──retire──> retired
 - `sync/adopt` = 显式替换式收编：仅对已存在且 `model_id == source_id@revision` 的本地记录，用平台 bundle 模型替换并挂 provenance；引用设备校验不过则 409；旧本地 id 不原地改名，迁移走平台模型 + 显式 retarget。
 - `provenance.source_url` 可选：平台配置 `[server].public_url` 时由 bundle 写入 `/api/v1/models/<model_code>`，供消费方前端「查看档案」外链；未配置则省略（不参与 `content_hash`）。
 
+### 4.6 同步器 `dmp-sync`
+
+- 本仓 workspace 的独立 CLI crate，不嵌入平台服务或 rs-iot；V1 无状态、无反向写、不改变 bundle 契约。
+- 拉取后先校验 envelope `schema`、projection、逐模型 provenance 身份一致性（`model_id == source_id@source_revision`、`provenance.projection`）与原始 JSON `content_hash`，再原样 `POST` 本地 rs-iot `/api/v1/sync/apply`。
+- 传输错误、408、429、5xx 默认重试 3 次（指数退避）；schema/hash 错误与其它 4xx 立即失败。
+- 配置来自参数或 `DMP_SYNC_*` 环境变量；成功/失败输出单行 JSON，便于 systemd/cron 集成。
+
 ## 五、检索（定位模型）
 
 - 入口：任意候选键（`model_code` / 厂商型号 / 标准码 / 别名）或自由文本。
@@ -160,7 +170,7 @@ draft ──publish──> published ──retire──> retired
 | M0 | 仓库骨架、工程门禁、文档体系、领域类型占位 | `just check` 全绿 |
 | M1 | 型号库 CRUD + 多候选键检索（Vendor / Category / DeviceModel / Version draft） | 单测 + API e2e |
 | M2 | 版本发布 / 退役 + 投影编译 + bundle 导出 | golden：模型版本 + 投影版本 → 逐字节确定产物 |
-| M3 | 与 rs-iot 联调（apply / adopt / detach / retire / status 全链路 + 错误矩阵） | 跨仓联调记录 |
+| M3 | 同步器 CLI 与 rs-iot 联调（apply / adopt / detach / retire / status 全链路 + 错误矩阵）、RBAC/UI | 同步器错误/重试矩阵与契约级跨仓测试全绿；真实部署联调、权限矩阵待做 |
 
 ## 九、风险
 
