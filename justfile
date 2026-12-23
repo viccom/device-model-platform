@@ -36,6 +36,7 @@ test-pg:
 # 管理前端（Vue 3 + Vite）：先执行 `pnpm --dir frontend install --frozen-lockfile`。
 [group('frontend')]
 frontend-check:
+    pnpm --dir frontend lint
     pnpm --dir frontend typecheck
     pnpm --dir frontend test
     pnpm --dir frontend build
