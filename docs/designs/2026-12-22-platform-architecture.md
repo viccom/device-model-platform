@@ -127,6 +127,7 @@ draft ──publish──> published ──retire──> retired
 - rs-iot `DeviceModel` 新增可选字段 `provenance`、`comm_profiles`、`business_fields`，`TagTemplate` 新增可选 `semantic`；全部 `serde(default, skip_serializing_if = "Option::is_none")`，旧本地模型序列化逐字节不变。
 - `comm_profiles` / `business_fields` 是平台 wire 的已知字段，必须落具名字段，不能落入 `extra`（`extra` 只允许 `x_*`）。
 - `sync/adopt` = 显式替换式收编：仅对已存在且 `model_id == source_id@revision` 的本地记录，用平台 bundle 模型替换并挂 provenance；引用设备校验不过则 409；旧本地 id 不原地改名，迁移走平台模型 + 显式 retarget。
+- `provenance.source_url` 可选：平台配置 `[server].public_url` 时由 bundle 写入 `/api/v1/models/<model_code>`，供消费方前端「查看档案」外链；未配置则省略（不参与 `content_hash`）。
 
 ## 五、检索（定位模型）
 

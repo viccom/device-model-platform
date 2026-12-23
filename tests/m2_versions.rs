@@ -318,6 +318,10 @@ async fn projection_bundle_is_deterministic_golden() {
         bundle["models"][0]["provenance"]["projection"],
         "rs-iot-edge@3"
     );
+    assert_eq!(
+        bundle["models"][0]["provenance"]["source_url"],
+        "https://platform.example/api/v1/models/acme-dtz341"
+    );
 
     let strip_volatile = |mut value: serde_json::Value| {
         value

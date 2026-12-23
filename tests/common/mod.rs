@@ -34,6 +34,7 @@ impl TestApp {
         let config = AppConfig {
             server: ServerConfig {
                 bind: "127.0.0.1:0".to_string(),
+                public_url: Some("https://platform.example".to_string()),
             },
             db: DbConfig {
                 url: db_url,

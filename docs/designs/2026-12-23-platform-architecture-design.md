@@ -513,7 +513,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 3. 按 `rules` 投影字段；把 `addr_template` 映射为 rs-iot 的 `addr`（同名语义）。
 4. 组装 rs-iot `DeviceModel` 形态：`model_id = model_code@revision`、`vendor`、`model_no`、`category`、`params`（仅名字）、`tags`。
 5. 规范化 JSON → 计算 `content_hash`（只覆盖模型不可变核心，含 `business_fields`）。
-6. 加 `provenance`（`source=platform`、`source_id`、`source_version`、`source_revision`、`projection`、`synced_at`、`content_hash`、`source_url?`）。
+6. 加 `provenance`（`source=platform`、`source_id`、`source_version`、`source_revision`、`projection`、`synced_at`、`content_hash`、`source_url?`）。配置 `[server].public_url` 时写入 `source_url = <public_url>/api/v1/models/<model_code>`；未配置则省略。
 7. 资料 / profile 定义等可变或可增长信息放入 envelope `attachments`（不进模型 JSON、不进 hash）。
 8. 包进 envelope：`{ schema: 1, projection: "name@version", generated_at, models: [...], attachments?: {...} }`。
 
@@ -630,6 +630,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 ```toml
 [server]
 bind = "127.0.0.1:20020"          # 工作区 20000–20099 段内空闲端口
+# public_url = "https://platform.example"  # 可选：bundle provenance.source_url 基址
 
 [db]
 url = "sqlite:data/platform.db"    # 或 "postgres://user:pass@host/db"
@@ -643,7 +644,7 @@ level = "info"
 format = "text"                    # text | json
 ```
 
-环境变量覆盖：`DMP_DB_URL`、`DMP_TOKEN`、`DMP_BIND`、`DMP_LOG`。
+环境变量覆盖：`DMP_DB_URL`、`DMP_TOKEN`、`DMP_BIND`、`DMP_PUBLIC_URL`、`DMP_LOG`。
 
 ### 9.5 错误模型
 

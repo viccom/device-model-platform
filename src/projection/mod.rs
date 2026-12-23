@@ -459,6 +459,17 @@ pub fn compile_bundle_with_context(
     contexts: &BTreeMap<String, ProjectionContext>,
     generated_at: i64,
 ) -> Result<(Value, Vec<(String, String)>), AppError> {
+    compile_bundle_with_context_and_source_base(projection, entries, contexts, generated_at, None)
+}
+
+/// 编译 bundle，并在配置了平台对外基址时把 `source_url` 写入 provenance。
+pub fn compile_bundle_with_context_and_source_base(
+    projection: &Projection,
+    entries: &[(DeviceModel, Vendor, Category, ModelVersion)],
+    contexts: &BTreeMap<String, ProjectionContext>,
+    generated_at: i64,
+    source_base: Option<&str>,
+) -> Result<(Value, Vec<(String, String)>), AppError> {
     let mut models = Vec::with_capacity(entries.len());
     let mut hashes = Vec::with_capacity(entries.len());
     let mut attachments = Map::new();
@@ -478,18 +489,23 @@ pub fn compile_bundle_with_context(
         let object = with_provenance
             .as_object_mut()
             .ok_or_else(|| AppError::Internal("compiled model is not an object".to_string()))?;
-        object.insert(
-            "provenance".to_string(),
-            json!({
-                "source": "platform",
-                "source_id": model.model_code,
-                "source_version": version.label.clone().unwrap_or_else(|| version.revision.to_string()),
-                "source_revision": version.revision,
-                "projection": format!("{}@{}", projection.name, projection.version),
-                "synced_at": generated_at,
-                "content_hash": hash,
-            }),
-        );
+        let mut provenance = json!({
+            "source": "platform",
+            "source_id": model.model_code,
+            "source_version": version.label.clone().unwrap_or_else(|| version.revision.to_string()),
+            "source_revision": version.revision,
+            "projection": format!("{}@{}", projection.name, projection.version),
+            "synced_at": generated_at,
+            "content_hash": hash,
+        });
+        if let Some(base) = source_base.map(str::trim).filter(|base| !base.is_empty()) {
+            provenance["source_url"] = Value::String(format!(
+                "{}/api/v1/models/{}",
+                base.trim_end_matches('/'),
+                model.model_code
+            ));
+        }
+        object.insert("provenance".to_string(), provenance);
         hashes.push((key, hash));
         models.push(with_provenance);
     }

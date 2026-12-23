@@ -11,7 +11,7 @@ use crate::domain::{
     Projection, Vendor,
 };
 use crate::error::AppError;
-use crate::projection::{compile_bundle_with_context, ProjectionContext};
+use crate::projection::{compile_bundle_with_context_and_source_base, ProjectionContext};
 use crate::store::{business_profile, category, document, model, projection, vendor, version};
 
 pub fn router() -> Router<AppState> {
@@ -122,7 +122,13 @@ async fn bundle(
     }
 
     let contexts = load_contexts(&state, &projection, &entries).await?;
-    let (envelope, _) = compile_bundle_with_context(&projection, &entries, &contexts, now_secs())?;
+    let (envelope, _) = compile_bundle_with_context_and_source_base(
+        &projection,
+        &entries,
+        &contexts,
+        now_secs(),
+        state.config.server.public_url.as_deref(),
+    )?;
     Ok(Json(envelope))
 }
 

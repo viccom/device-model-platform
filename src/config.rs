@@ -18,6 +18,10 @@ pub struct AppConfig {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServerConfig {
     pub bind: String,
+    /// 对外基址（可选）：设置后 bundle provenance 附带
+    /// `source_url = <public_url>/api/v1/models/<model_code>`。
+    #[serde(default)]
+    pub public_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +88,11 @@ impl AppConfig {
                 config.server.bind = value;
             }
         }
+        if let Ok(value) = env::var("DMP_PUBLIC_URL") {
+            if !value.trim().is_empty() {
+                config.server.public_url = Some(value);
+            }
+        }
         if let Ok(value) = env::var("DMP_LOG") {
             if !value.trim().is_empty() {
                 config.log.level = value;
@@ -94,6 +103,24 @@ impl AppConfig {
         }
         if config.db.url.trim().is_empty() {
             return Err(AppError::Config("db.url must not be empty".to_string()));
+        }
+        if let Some(base) = config.server.public_url.clone() {
+            let trimmed = base.trim().trim_end_matches('/').to_string();
+            if trimmed.is_empty() {
+                config.server.public_url = None;
+            } else {
+                let lower = trimmed.to_ascii_lowercase();
+                if trimmed
+                    .chars()
+                    .any(|character| character.is_whitespace() || character.is_control())
+                    || !(lower.starts_with("http://") || lower.starts_with("https://"))
+                {
+                    return Err(AppError::Config(
+                        "server.public_url must be an http(s) URL".to_string(),
+                    ));
+                }
+                config.server.public_url = Some(trimmed);
+            }
         }
         Ok(config)
     }

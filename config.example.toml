@@ -1,5 +1,7 @@
 [server]
 bind = "127.0.0.1:20020"
+# 可选：平台对外基址（用于 bundle provenance.source_url；留空则不输出）
+# public_url = "https://platform.example"
 
 [db]
 # SQLite: "sqlite:data/platform.db"

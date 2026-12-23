@@ -1,11 +1,11 @@
 # 同步消费契约：hash 校验位置、rs-iot 模型字段与替换式 adopt
 
-> **状态**：partially-implemented（契约已定稿；rs-iot 消费侧 P0/P1 已落地，平台同步器与 rs-iot P2/P3 待实施）
+> **状态**：partially-implemented（契约已定稿；rs-iot 消费侧 P0–P2 已落地，平台同步器与 rs-iot P3 待实施）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成契约定稿；同日 rs-iot 消费侧 P0/P1 落地（`provenance`/`semantic`/`comm_profiles`/`business_fields`、`set_models_batch`、`model/sync.rs`、`routes_sync` 五端点、只读闸、`model_sync_e2e`）
+> **实施**：2026-12-23 完成契约定稿；同日 rs-iot 消费侧 P0/P1 落地（`provenance`/`semantic`/`comm_profiles`/`business_fields`、`set_models_batch`、`model/sync.rs`、`routes_sync` 五端点、只读闸、`model_sync_e2e`），随后完成 P2（前端只读态/升级向导 + `devreg/retarget`）与平台 `server.public_url` → `provenance.source_url`
 > **代码**：`src/projection/mod.rs`（bundle 编译）；消费侧在 rs-iot 仓库（跨仓）：`model/types.rs`、`model/store.rs`、`model/sync.rs`、`api/routes_sync.rs`、`api/routes_model.rs`、`api/routes_discovery.rs`
 > **测试**：rs-iot 仓库（跨仓）`model_sync_e2e.rs` 与 `model/sync.rs` 内单测；本仓 `src/projection/mod.rs` 内 bundle golden 测试
-> **遗留**：平台同步器 CLI、跨仓联调、rs-iot P2/P3
+> **遗留**：平台同步器 CLI、跨仓联调、rs-iot P3
 > **关联**：[平台范围/身份/版本](2026-12-22-platform-scope-identity-versioning.md)、[BusinessProfile/Document V1](2026-12-23-business-profile-document-v1.md)、[架构与路线](../designs/2026-12-22-platform-architecture.md)、[详细架构设计 v1.1](../designs/2026-12-23-platform-architecture-design.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md` 与 `docs/designs/2026-12-22-device-model-platform-sync-plan.md`
 
@@ -32,7 +32,7 @@ rs-iot `DeviceModel` 增加以下可选字段（`serde(default, skip_serializing
 
 | 字段 | 用途 |
 |---|---|
-| `provenance` | 平台来源与治理信息（`source/source_id/source_version/source_revision/projection/synced_at/content_hash/source_url?`） |
+| `provenance` | 平台来源与治理信息（`source/source_id/source_version/source_revision/projection/synced_at/content_hash/source_url?`）；配置 `server.public_url` 时平台写入 `/api/v1/models/<model_code>` |
 | `comm_profiles` | 平台通讯档案数组，rs-iot 只保存/透传，不参与运行时装配 |
 | `business_fields` | 平台业务扩展字段数组，rs-iot 只保存/透传，不参与运行时装配 |
 
