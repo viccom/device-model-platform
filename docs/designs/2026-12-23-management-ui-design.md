@@ -1,0 +1,128 @@
+# 管理 UI 原型设计（UI/UX）
+
+> **状态**：draft（静态 HTML 原型已出，待评审；前端实现未开始）
+> **日期**：2026-12-23
+> **实施**：未开始（原型见 `docs/prototypes/management-ui/index.html`）
+> **代码**：`docs/prototypes/management-ui/index.html`、`styles.css`、`data.js`、`app.js`
+> **测试**：原型人工走查；前端实现阶段补 Vitest + Playwright
+> **遗留**：Vue 3 + Vite 工程化、真实 API 接入、登录/OIDC、导入导出
+> **关联**：[平台范围/身份/版本](../decisions/2026-12-22-platform-scope-identity-versioning.md)、[RBAC V1](../decisions/2026-12-23-rbac-v1.md)、[详细架构设计 v1.1](2026-12-23-platform-architecture-design.md)
+
+## 1. 目标与非目标
+
+**目标**：让建模人员、审核管理员和只读消费方能在一个界面里完成「定位设备型号 → 查看/编辑版本 → 审核发布 → 校验投影产物 → 管理资料与用户」。
+
+**非目标**：设备资产台账（序列号/位置/维修）、实时采集监控、历史时序查询、HMI 画面编辑。这些归 rs-iot / 现场。
+
+## 2. 用户与权限
+
+对应后端 RBAC V1：
+
+| 角色 | 典型用户 | 界面能力 |
+|---|---|---|
+| `viewer` | 现场/看板/同步器维护者 | 浏览、搜索、查看版本/投影/bundle；所有写按钮禁用并显示原因 |
+| `editor` | 型号工程师 | 新建/编辑厂商、品类、型号、草稿版本、业务子集、资料；不能发布/退役/管理用户 |
+| `admin` | 平台管理员 | 全部能力 + 发布/退役 + 用户/Token 管理 + 审计查询 |
+
+原型右上角提供角色切换器（仅演示用），用于检查三种角色的按钮可用性。
+
+## 3. 信息架构
+
+```text
+总览 Overview
+定位 Locate（多候选键检索）
+型号 Models
+  └─ 型号详情
+       ├─ 版本 Versions
+       │    └─ 版本详情（点表 / 参数 / 通讯档案 / JSON）
+       ├─ 资料 Documents
+       ├─ 业务子集 Business Profiles
+       └─ 投影产物 Bundle
+厂商 Vendors
+品类 Categories
+投影 Projections
+资料 Documents
+用户与权限 Users
+审计 Audit
+```
+
+侧栏固定（≥1024px），窄屏折叠为顶部抽屉；主区最大宽度 1440px，表格可横向滚动。
+
+## 4. 关键流程
+
+### 4.1 快速定位型号
+
+1. 顶栏搜索或「定位」页输入 `DTZ341` / `6951234567890` / 别名。
+2. 结果三态：唯一命中直接进型号详情；多候选展示 `matched_on`、分数、最新已发布版本；未命中给出下一步（换候选键/联系管理员建档）。
+3. 型号详情顶部始终展示厂商、型号、品类、最新发布版本与状态。
+
+### 4.2 编辑草稿并发布
+
+1. 型号详情 →「新建草稿版本」或点击某版本「查看」。
+2. 草稿页可编辑参数/点表/通讯档案；保存前仅做草稿校验，发布前做完整校验。
+3. 发布按钮仅 `admin` 可见可用；点击后二次确认，展示 `content_hash` 与影响提示（设备仍 pin 旧版本，不自动升级）。
+
+### 4.3 投影与 bundle 预览
+
+1. 「投影」页查看命名投影规则（tags / tag_fields / extensions / comm_profiles / 业务子集 / 资料开关）。
+2. 选中投影 + 型号集，实时预览确定性 JSON 与 `content_hash`；支持复制/下载，便于与 `dmp-sync` 联调。
+
+## 5. 视觉语言
+
+- **风格**：工业管理后台的克制高密度风格；不用大面积高饱和色，状态色只用于徽标/提示。
+- **色彩令牌**：`background / surface / surface-2 / border / text / muted / primary / success / warning / danger / info`，浅色与深色共用语义变量。
+- **字体**：UI 用系统无衬线；型号编码、地址、hash、JSON 用等宽字体。
+- **密度**：8px 基线；表格行高 40px；输入/按钮 32–36px；圆角 6–8px；阴影仅用于浮层/卡片。
+- **状态徽标**：`draft` 琥珀、`published` 绿、`retired` 灰、`deprecated` 灰、`error` 红。
+- **动效**：仅 120–160ms 的 hover/focus/视图切换；尊重 `prefers-reduced-motion`。
+
+## 6. 页面清单
+
+| 页面 | 核心内容 | 关键状态 |
+|---|---|---|
+| 总览 | 型号/版本/草稿/投影统计、快捷定位、最近审计、待发布列表 | 加载骨架、空目录、服务异常条 |
+| 定位 | 搜索框、候选键说明、三态结果（unique/ambiguous/none） | 输入中、无结果、多候选 |
+| 型号列表 | 筛选（厂商/品类/状态）、表格、分页 | 空结果、加载、错误 |
+| 型号详情 | 头部身份、版本时间线、资料、业务子集、bundle 预览 | 无版本、无资料、权限禁用 |
+| 版本详情 | 状态/哈希摘要、点表/参数/通讯档案/JSON 标签页、发布/退役 | 草稿未校验、已发布只读、已退役 |
+| 投影 | 投影列表与规则摘要、bundle 构建 | draft/published、编译错误 |
+| 资料 | 外链列表、owner 归属、checksum | 失效外链提示 |
+| 用户 | 用户列表、角色、禁用、Token 轮换 | admin-only、一次性 token 弹窗 |
+| 审计 | 按实体/动作/actor 过滤的审计表 | 空审计、分页 |
+
+## 7. 组件与交互
+
+- **App Shell**：侧栏 + 顶栏 + 内容区；顶栏含全局搜索（`⌘/Ctrl+K`）、主题切换、角色切换、用户菜单。
+- **命令面板**：搜索型号/页面/操作；键盘上下选择、Enter 进入、Esc 关闭。
+- **数据表**：粘性表头、行 hover、编码等宽、行操作收束；空态与加载骨架。
+- **状态徽标**：语义色 + 文本，不仅靠颜色。
+- **Tabs**：版本详情与型号详情使用；键盘左右切换。
+- **JSON 查看器**：等宽、可折叠、复制按钮；长 hash 截断可复制。
+- **Toast**：保存/发布/复制/权限拒绝反馈，3 秒自动消失。
+- **确认对话框**：发布、退役、禁用用户、轮换 token 必须二次确认。
+
+## 8. 可访问性与响应式
+
+- 文本对比度 ≥ WCAG AA；焦点环 2px primary；所有图标按钮有 `aria-label`。
+- 表单 label 与错误 `aria-invalid` 关联；模态框焦点陷阱、Esc 关闭。
+- 键盘可达：侧栏、Tabs、表格行、命令面板、对话框。
+- 窄屏（<900px）：侧栏收起，表格横向滚动，详情摘要卡单列。
+
+## 9. 前端实现建议（Vue 3 + Vite）
+
+- 目录：`frontend/`，Vue 3 + Vite + TypeScript + Vue Router + Pinia；样式用语义 CSS 变量（可迁移到 UnoCSS），不引入重型 UI 框架。
+- 路由：`/overview`、`/locate`、`/models`、`/models/:code`、`/models/:code/versions/:rev`、`/projections`、`/documents`、`/users`、`/audit`。
+- 状态：`auth` store 保存 token/role/me；`catalog` store 缓存列表与详情；所有写操作成功后刷新对应资源并显示 toast。
+- API 复用现有 REST：`/api/v1/*`；`401` 跳登录/提示，`403` 禁用态与 toast，`412` 提示刷新后重试。
+- 测试：组件用 Vitest；关键流程（定位→详情→发布、角色矩阵、命令面板）用 Playwright。
+
+## 10. 原型说明
+
+打开 `docs/prototypes/management-ui/index.html` 即可（无需构建/联网）：
+
+- 左侧导航切换 9 个页面；右上角切换 Admin / Editor / Viewer 检查权限态。
+- 「定位」页输入 `dtz`（多候选）、`dtz341`（唯一）、`6951234567890`（GTIN）、`xyz`（无结果）。
+- 点击型号行进入型号详情，再点版本行进入版本详情；草稿版本在 Admin 下可发布。
+- 顶栏搜索按钮或 `⌘/Ctrl+K` 打开命令面板；右上角可切换深浅色。
+
+原型为静态演示数据，不调用真实 API；后端契约以本仓 REST 文档与实现为准。

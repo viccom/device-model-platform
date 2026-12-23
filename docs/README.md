@@ -38,4 +38,5 @@
 |---|---|---|
 | [2026-12-23-platform-architecture-design.md](designs/2026-12-23-platform-architecture-design.md) | 详细架构设计 v1.1：数据流（建档发布/bundle 编译/同步/检索/升级退役/数据所有权）、设备模型字段级定义（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document + 校验矩阵 + 数据类型与 OPC UA 映射 + 地址模板）、版本状态机与 content_hash、投影编译、**SQLite + PostgreSQL 双后端（自测以 SQLite 为主）**、技术选型（依赖/配置/错误模型/可观测/测试工具）、同步与检索、REST API、平台单 crate + `dmp-sync` workspace crate、非功能、测试策略、M1–M3 分期、R1–R8 风险 | **部分实施** |
 | [2026-12-22-platform-architecture.md](designs/2026-12-22-platform-architecture.md) | 架构与路线：领域模型（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document）、版本状态机、投影编译、同步契约（bundle/apply/错误码/`dmp-sync`）、多候选键检索、存储选型（SQLite + PostgreSQL）、API 草案、M0–M3 分期与风险 | **部分实施** |
+| [2026-12-23-management-ui-design.md](designs/2026-12-23-management-ui-design.md) | 管理 UI 原型设计：信息架构、关键流程、视觉令牌、9 个页面与状态、组件/交互、可访问性、Vue 3 + Vite 实现建议；配套静态 HTML 原型 `docs/prototypes/management-ui/index.html` | **讨论中** |
 
