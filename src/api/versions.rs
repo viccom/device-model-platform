@@ -6,7 +6,7 @@ use axum::{Json, Router};
 
 use crate::api::dto::{CreateVersionRequest, PatchVersionRequest, VersionListQuery};
 use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
-use crate::api::{ApiJson, AppState, ACTOR};
+use crate::api::{ApiJson, ApiQuery, AppState, ACTOR};
 use crate::domain::{now_secs, ModelVersion, ModelVersionStatus};
 use crate::error::AppError;
 use crate::store::version as store;
@@ -31,7 +31,7 @@ pub fn router() -> Router<AppState> {
 async fn list(
     State(state): State<AppState>,
     Path(model_code): Path<String>,
-    axum::extract::Query(query): axum::extract::Query<VersionListQuery>,
+    ApiQuery(query): ApiQuery<VersionListQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     if !store::model_exists(&state.db, &model_code).await? {
         return Err(AppError::NotFound);

@@ -21,6 +21,89 @@ async fn create_base(app: &TestApp) {
     assert_eq!(status, StatusCode::CREATED);
 }
 
+/// `identifiers` / `aliases` / `oem_equivalents` 的唯一权威是规范化子表；设备模型行上的
+/// 同名 `*_json` 列是历史遗留，不得再双写（否则同一份事实有两个出生地）。
+#[tokio::test]
+async fn model_row_does_not_duplicate_child_rows_in_json_columns() {
+    let app = TestApp::new().await;
+    create_base(&app).await;
+    let (status, body) = app
+        .post(
+            "/api/v1/models",
+            serde_json::json!({
+                "model_code": "acme-dup",
+                "vendor_id": "acme",
+                "category_id": "meter",
+                "model_no": "DUP",
+                "identifiers": [{"scheme": "gtin", "issuer": "gs1", "value": "6951234567890"}],
+                "aliases": ["DUP-1"],
+                "oem_equivalents": ["acme-dup-oem"],
+                "extensions": {}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {body}");
+
+    match &app.db {
+        device_model_platform::store::Db::Sqlite(pool) => {
+            let row: (String, String, String) = sqlx::query_as(
+                "SELECT identifiers_json, aliases_json, oem_json FROM device_models WHERE model_code = $1",
+            )
+            .bind("acme-dup")
+            .fetch_one(pool)
+            .await
+            .expect("model row");
+            assert_eq!(row, ("[]".to_string(), "[]".to_string(), "[]".to_string()));
+        }
+        device_model_platform::store::Db::Postgres(_) => {
+            panic!("this regression runs on the sqlite test face")
+        }
+    }
+
+    let model = device_model_platform::store::model::get(&app.db, "acme-dup")
+        .await
+        .expect("model")
+        .expect("model exists");
+    assert!(
+        !model.identifiers.is_empty(),
+        "child table stays authoritative"
+    );
+    assert!(!model.aliases.is_empty(), "child table stays authoritative");
+}
+
+/// bundle 编译要按 model 批量解析 vendor/category，不能逐型号回查。
+#[tokio::test]
+async fn vendor_and_category_batch_lookup_returns_only_existing() {
+    let app = TestApp::new().await;
+    create_base(&app).await;
+    let (status, body) = app
+        .post(
+            "/api/v1/vendors",
+            serde_json::json!({"vendor_id": "beta", "name": "Beta"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {body}");
+
+    let vendors = device_model_platform::store::vendor::get_by_ids(
+        &app.db,
+        &["acme".to_string(), "beta".to_string(), "ghost".to_string()],
+    )
+    .await
+    .expect("vendors");
+    assert_eq!(vendors.len(), 2);
+    assert!(vendors.contains_key("acme"));
+    assert!(vendors.contains_key("beta"));
+
+    let categories = device_model_platform::store::category::get_by_ids(
+        &app.db,
+        &["meter".to_string(), "ghost".to_string()],
+    )
+    .await
+    .expect("categories");
+    assert_eq!(categories.len(), 1);
+    assert!(categories.contains_key("meter"));
+}
+
 async fn create_model(app: &TestApp, model_code: &str, model_no: &str, extra: serde_json::Value) {
     let mut payload = serde_json::json!({
         "model_code": model_code,

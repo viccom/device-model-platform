@@ -34,7 +34,7 @@ async fn bundle(
 
     let requested = parse_models(query.models.as_deref())?;
     let include_retired = query.include_retired.unwrap_or(false);
-    let mut entries = Vec::new();
+    let mut pairs = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
 
     if let Some(requested) = requested {
@@ -76,14 +76,8 @@ async fn bundle(
                     "requested version is not published".to_string(),
                 ));
             }
-            let vendor = vendor::get(&state.db, &model.vendor_id)
-                .await?
-                .ok_or(AppError::Internal("model vendor missing".to_string()))?;
-            let category = category::get(&state.db, &model.category_id)
-                .await?
-                .ok_or(AppError::Internal("model category missing".to_string()))?;
             if seen.insert(format!("{}@{}", model.model_code, version.revision)) {
-                entries.push((model, vendor, category, version));
+                pairs.push((model, version));
             }
         }
     } else {
@@ -93,32 +87,66 @@ async fn bundle(
             query.category.as_deref(),
         )
         .await?;
-        for model in models {
-            let version = if include_retired {
-                version::list(&state.db, &model.model_code)
+        if include_retired {
+            // 审计/迁移路径：保留逐型号展开（含 retired 的最高版本）。
+            for model in models {
+                let version = version::list(&state.db, &model.model_code)
                     .await?
                     .into_iter()
                     .filter(|version| {
                         version.status == ModelVersionStatus::Published
                             || version.status == ModelVersionStatus::Retired
                     })
-                    .max_by_key(|version| version.revision)
-            } else {
-                version::latest_published(&state.db, &model.model_code).await?
-            };
-            let Some(version) = version else {
-                continue;
-            };
-            let vendor = vendor::get(&state.db, &model.vendor_id)
-                .await?
-                .ok_or(AppError::Internal("model vendor missing".to_string()))?;
-            let category = category::get(&state.db, &model.category_id)
-                .await?
-                .ok_or(AppError::Internal("model category missing".to_string()))?;
-            if seen.insert(format!("{}@{}", model.model_code, version.revision)) {
-                entries.push((model, vendor, category, version));
+                    .max_by_key(|version| version.revision);
+                let Some(version) = version else {
+                    continue;
+                };
+                if seen.insert(format!("{}@{}", model.model_code, version.revision)) {
+                    pairs.push((model, version));
+                }
+            }
+        } else {
+            // 常规路径：一条批量查询取回每个型号的最高已发布版本。
+            let latest = version::latest_published_all(&state.db).await?;
+            let mut latest_by_code: std::collections::BTreeMap<String, ModelVersion> = latest
+                .into_iter()
+                .map(|version| (version.model_code.clone(), version))
+                .collect();
+            for model in models {
+                let Some(version) = latest_by_code.remove(&model.model_code) else {
+                    continue;
+                };
+                if seen.insert(format!("{}@{}", model.model_code, version.revision)) {
+                    pairs.push((model, version));
+                }
             }
         }
+    }
+
+    // vendor / category 各一次批量解析，避免 4N 次回查。
+    let vendor_ids: Vec<String> = pairs
+        .iter()
+        .map(|(model, _)| model.vendor_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let category_ids: Vec<String> = pairs
+        .iter()
+        .map(|(model, _)| model.category_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let vendors = vendor::get_by_ids(&state.db, &vendor_ids).await?;
+    let categories = category::get_by_ids(&state.db, &category_ids).await?;
+    let mut entries = Vec::with_capacity(pairs.len());
+    for (model, version) in pairs {
+        let vendor = vendors
+            .get(&model.vendor_id)
+            .ok_or_else(|| AppError::Internal("model vendor missing".to_string()))?;
+        let category = categories
+            .get(&model.category_id)
+            .ok_or_else(|| AppError::Internal("model category missing".to_string()))?;
+        entries.push((model, vendor.clone(), category.clone(), version));
     }
 
     let contexts = load_contexts(&state, &projection, &entries).await?;

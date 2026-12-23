@@ -283,24 +283,21 @@ async fn delete_children(tx: &mut Tx<'_>, model_code: &str) -> Result<(), AppErr
 }
 
 pub async fn create(db: &Db, model: &DeviceModel, actor: &str) -> Result<(), AppError> {
-    let identifiers = to_json(&model.identifiers)?;
-    let aliases = to_json(&model.aliases)?;
-    let oem = to_json(&model.oem_equivalents)?;
     let doc_refs = to_json(&model.doc_refs)?;
     let extensions = to_json(&model.extensions)?;
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_write().await?;
+    // identifiers / aliases / oem 的唯一权威是下方子表；设备模型行上的同名
+    // `*_json` 列是历史遗留，保持 DEFAULT '[]' 不再双写（删除列需重建被 FK
+    // 引用的表，留作单独迁移）。
     tx_execute!(
         &mut tx,
-        "INSERT INTO device_models (model_code, vendor_id, category_id, model_no, name, description, identifiers_json, aliases_json, oem_json, doc_refs_json, status, extensions_json, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        "INSERT INTO device_models (model_code, vendor_id, category_id, model_no, name, description, doc_refs_json, status, extensions_json, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         model.model_code.as_str(),
         model.vendor_id.as_str(),
         model.category_id.as_str(),
         model.model_no.as_str(),
         model.name.as_deref(),
         model.desc.as_deref(),
-        identifiers,
-        aliases,
-        oem,
         doc_refs,
         model.status.as_str(),
         extensions,
@@ -326,24 +323,18 @@ pub async fn update(
     expected_version: i64,
     actor: &str,
 ) -> Result<Option<i64>, AppError> {
-    let identifiers = to_json(&model.identifiers)?;
-    let aliases = to_json(&model.aliases)?;
-    let oem = to_json(&model.oem_equivalents)?;
     let doc_refs = to_json(&model.doc_refs)?;
     let extensions = to_json(&model.extensions)?;
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_write().await?;
     let rows = tx_execute!(
         &mut tx,
-        "UPDATE device_models SET vendor_id = $2, category_id = $3, model_no = $4, name = $5, description = $6, identifiers_json = $7, aliases_json = $8, oem_json = $9, doc_refs_json = $10, status = $11, extensions_json = $12, updated_at = $13, edit_version = edit_version + 1 WHERE model_code = $1 AND edit_version = $14",
+        "UPDATE device_models SET vendor_id = $2, category_id = $3, model_no = $4, name = $5, description = $6, doc_refs_json = $7, status = $8, extensions_json = $9, updated_at = $10, edit_version = edit_version + 1 WHERE model_code = $1 AND edit_version = $11",
         model.model_code.as_str(),
         model.vendor_id.as_str(),
         model.category_id.as_str(),
         model.model_no.as_str(),
         model.name.as_deref(),
         model.desc.as_deref(),
-        identifiers,
-        aliases,
-        oem,
         doc_refs,
         model.status.as_str(),
         extensions,

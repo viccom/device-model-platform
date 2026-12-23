@@ -259,3 +259,36 @@ pub async fn list_all(db: &Db) -> Result<Vec<Category>, AppError> {
         .map(|row| from_row(row).map(|(category, _)| category))
         .collect()
 }
+
+/// 批量按 ID 解析品类，供 bundle 编译避免逐型号回查。
+pub async fn get_by_ids(
+    db: &Db,
+    category_ids: &[String],
+) -> Result<BTreeMap<String, Category>, AppError> {
+    if category_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    macro_rules! query_categories {
+        ($database:ty, $pool:expr) => {{
+            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+            builder.push(" WHERE category_id IN (");
+            let mut separated = builder.separated(", ");
+            for category_id in category_ids {
+                separated.push_bind(category_id.as_str());
+            }
+            builder.push(")");
+            builder
+                .build_query_as::<CategoryRow>()
+                .fetch_all($pool)
+                .await
+                .map_err(AppError::from)
+        }};
+    }
+    let rows: Vec<CategoryRow> = match db {
+        Db::Sqlite(pool) => query_categories!(sqlx::Sqlite, pool),
+        Db::Postgres(pool) => query_categories!(sqlx::Postgres, pool),
+    }?;
+    rows.into_iter()
+        .map(|row| from_row(row).map(|(category, _)| (category.category_id.clone(), category)))
+        .collect()
+}

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use crate::domain::like_contains;
@@ -50,7 +52,7 @@ async fn get_row(db: &Db, vendor_id: &str) -> Result<Option<VendorRow>, AppError
 pub async fn create(db: &Db, vendor: &Vendor, actor: &str) -> Result<(), AppError> {
     let aliases = to_json(&vendor.aliases)?;
     let extensions = to_json(&vendor.extensions)?;
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_write().await?;
     tx_execute!(
         &mut tx,
         "INSERT INTO vendors (vendor_id, name, aliases_json, description, extensions_json, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -82,7 +84,7 @@ pub async fn update(
 ) -> Result<Option<i64>, AppError> {
     let aliases = to_json(&vendor.aliases)?;
     let extensions = to_json(&vendor.extensions)?;
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_write().await?;
     let rows = tx_execute!(
         &mut tx,
         "UPDATE vendors SET name = $2, aliases_json = $3, description = $4, extensions_json = $5, updated_at = $6, edit_version = edit_version + 1 WHERE vendor_id = $1 AND edit_version = $7",
@@ -119,6 +121,39 @@ pub async fn get(db: &Db, vendor_id: &str) -> Result<Option<Vendor>, AppError> {
 
 pub async fn get_versioned(db: &Db, vendor_id: &str) -> Result<Option<(Vendor, i64)>, AppError> {
     get_row(db, vendor_id).await?.map(from_row).transpose()
+}
+
+/// 批量按 ID 解析厂商，供 bundle 编译避免逐型号回查。
+pub async fn get_by_ids(
+    db: &Db,
+    vendor_ids: &[String],
+) -> Result<BTreeMap<String, Vendor>, AppError> {
+    if vendor_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    macro_rules! query_vendors {
+        ($database:ty, $pool:expr) => {{
+            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+            builder.push(" WHERE vendor_id IN (");
+            let mut separated = builder.separated(", ");
+            for vendor_id in vendor_ids {
+                separated.push_bind(vendor_id.as_str());
+            }
+            builder.push(")");
+            builder
+                .build_query_as::<VendorRow>()
+                .fetch_all($pool)
+                .await
+                .map_err(AppError::from)
+        }};
+    }
+    let rows: Vec<VendorRow> = match db {
+        Db::Sqlite(pool) => query_vendors!(sqlx::Sqlite, pool),
+        Db::Postgres(pool) => query_vendors!(sqlx::Postgres, pool),
+    }?;
+    rows.into_iter()
+        .map(|row| from_row(row).map(|(vendor, _)| (vendor.vendor_id.clone(), vendor)))
+        .collect()
 }
 
 pub async fn list(

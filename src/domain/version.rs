@@ -272,6 +272,10 @@ impl VersionContent {
             .comm_profiles
             .iter()
             .any(|profile| profile.protocol == "opcua");
+        let has_non_opcua_profile = self
+            .comm_profiles
+            .iter()
+            .any(|profile| profile.protocol != "opcua");
         for tag in &self.tags {
             let Some(template) = &tag.addr_template else {
                 continue;
@@ -283,12 +287,20 @@ impl VersionContent {
                 || lower.contains("input:")
                 || lower.contains("coil:")
                 || lower.contains("discrete:");
-            let is_opcua = lower.starts_with("ns=") || (!is_modbus && has_opcua_profile);
+            let is_opcua = lower.starts_with("ns=")
+                || ["i=", "s=", "g=", "b="]
+                    .iter()
+                    .any(|prefix| lower.starts_with(prefix));
+            // 纯 OPC UA 型号允许省略 `ns=` 前缀的裸 NodeId（历史兼容）；但一旦型号
+            // 声明了其它协议，无冒号地址不再默认按 OPC UA 解释，避免把 s7/eip/fins
+            // 等地址误送进 OPC UA 校验器。
+            let is_bare_opcua_nodeid =
+                has_opcua_profile && !has_non_opcua_profile && !sample.contains(':');
             if is_modbus {
                 validate_modbus_address(&sample)
                     .map_err(|error| AppError::validation("tags.addr_template", error))?;
             }
-            if is_opcua {
+            if is_opcua || is_bare_opcua_nodeid {
                 validate_opcua_address(&sample)
                     .map_err(|error| AppError::validation("tags.addr_template", error))?;
             }
@@ -418,5 +430,26 @@ mod tests {
         let mut value = content();
         value.tags.push(value.tags[0].clone());
         assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn mixed_protocol_model_accepts_non_opcua_address() {
+        let mut value = content();
+        value.comm_profiles.push(CommProfile {
+            profile_id: "ua".to_string(),
+            protocol: "opcua".to_string(),
+            transport: "tcp".to_string(),
+            serial: None,
+            addressing: BTreeMap::new(),
+            defaults: BTreeMap::new(),
+            capabilities: vec!["read".to_string()],
+            desc: None,
+        });
+        value.tags[0].addr_template = Some("s7:DB{base}.DBX0.0".to_string());
+
+        assert!(
+            value.validate().is_ok(),
+            "an s7 address in a mixed-protocol model must not be validated as OPC UA"
+        );
     }
 }

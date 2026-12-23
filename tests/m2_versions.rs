@@ -266,13 +266,17 @@ async fn projection_bundle_is_deterministic_golden() {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "body: {body}");
-    let (status, _) = app
+    let (status, published) = app
         .post(
             "/api/v1/models/acme-dtz341/versions/1/publish",
             serde_json::json!({}),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
+    let version_hash = published["content_hash"]
+        .as_str()
+        .expect("version content_hash")
+        .to_string();
 
     let (status, _) = app
         .post(
@@ -354,6 +358,11 @@ async fn projection_bundle_is_deterministic_golden() {
     assert_eq!(
         hash, "sha256:c66e8c0315c8a6360cef0bf7f1041c6980722a395d72e7dcc7a769418a2758db",
         "golden hash changed; update intentionally with a contract review"
+    );
+    assert_ne!(
+        hash, version_hash,
+        "version content_hash (VersionContent snapshot) and provenance content_hash \
+         (projection output) are different lineage and must never collide"
     );
 }
 
@@ -760,4 +769,96 @@ async fn published_version_snapshot_is_not_changed_by_parallel_draft() {
     assert_eq!(versions[1]["status"], "draft");
     assert_eq!(versions[0]["content"]["tags"][0]["unit"], "V");
     assert_eq!(versions[1]["content"]["tags"][0]["unit"], "kV");
+}
+
+/// `content_hash` 必须对**存储的原始 content_json** 复核，而不是先把 JSON 反序列化成
+/// `VersionContent` 再重算。否则领域类型的 serde 形态一旦演进（新增/跳过字段），
+/// 旧版本读回时 round-trip 变形，全部已发布版本会误报 `stored content hash mismatch`。
+#[tokio::test]
+async fn version_hash_is_verified_against_stored_json_not_round_trip() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+
+    // `future_field` 不在 VersionContent 的字段里；round-trip 会把它丢掉。
+    let content_json = r#"{"params":[],"tags":[],"comm_profiles":[],"future_field":1}"#;
+    let stored_value: serde_json::Value = serde_json::from_str(content_json).expect("json");
+    let hash = device_model_platform::projection::content_hash(&stored_value);
+    let now = device_model_platform::domain::now_secs();
+    match &app.db {
+        device_model_platform::store::Db::Sqlite(pool) => {
+            sqlx::query(
+                "INSERT INTO model_versions (model_code, revision, status, content_json, content_hash, edit_version, created_at, updated_at, published_at) \
+                 VALUES ($1, 1, 'published', $2, $3, 1, $4, $4, $4)",
+            )
+            .bind("acme-dtz341")
+            .bind(content_json)
+            .bind(&hash)
+            .bind(now)
+            .execute(pool)
+            .await
+            .expect("insert legacy version");
+        }
+        device_model_platform::store::Db::Postgres(_) => {
+            panic!("this regression runs on the sqlite test face")
+        }
+    }
+
+    let version = device_model_platform::store::version::get(&app.db, "acme-dtz341", 1)
+        .await
+        .expect("stored version must be readable without round-trip drift")
+        .expect("version");
+    assert_eq!(version.content_hash.as_deref(), Some(hash.as_str()));
+}
+
+/// bundle 全量编译需要“每个型号一条最高已发布版本”，不能逐型号回查。
+#[tokio::test]
+async fn latest_published_all_returns_highest_published_per_model() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let (status, body) = app
+        .post(
+            "/api/v1/models",
+            serde_json::json!({
+                "model_code": "acme-other",
+                "vendor_id": "acme",
+                "category_id": "meter",
+                "model_no": "OTHER",
+                "aliases": [],
+                "extensions": {}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {body}");
+
+    for model_code in ["acme-dtz341", "acme-other"] {
+        for _ in 0..2 {
+            let (status, body) = app
+                .post(
+                    &format!("/api/v1/models/{model_code}/versions"),
+                    serde_json::json!({"content": content_payload()}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "body: {body}");
+        }
+        for revision in [1, 2] {
+            let (status, body) = app
+                .post(
+                    &format!("/api/v1/models/{model_code}/versions/{revision}/publish"),
+                    serde_json::json!({}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "body: {body}");
+        }
+    }
+
+    let latest = device_model_platform::store::version::latest_published_all(&app.db)
+        .await
+        .expect("latest published");
+    let revisions: std::collections::BTreeMap<String, u64> = latest
+        .iter()
+        .map(|version| (version.model_code.clone(), version.revision))
+        .collect();
+    assert_eq!(revisions.get("acme-dtz341"), Some(&2));
+    assert_eq!(revisions.get("acme-other"), Some(&2));
+    assert_eq!(latest.len(), 2, "one highest published version per model");
 }

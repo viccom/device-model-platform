@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::domain::{canonical_json, content_hash};
 use crate::domain::{now_secs, Compat, ModelVersion, ModelVersionStatus, VersionContent};
 use crate::error::AppError;
-use crate::projection::{canonical_json, content_hash};
 use crate::store::{audit, tx_execute, tx_fetch_all, tx_fetch_optional, Db, Tx};
 
 const SELECT: &str = "SELECT model_code, revision, label, status, hardware_rev, firmware_range, compat_json, content_json, content_hash, edit_version, created_at, updated_at, published_at, retired_at FROM model_versions";
@@ -39,7 +39,7 @@ fn parse_row(row: VersionRow) -> Result<ModelVersion, AppError> {
     let content: VersionContent = serde_json::from_str(&row.content_json)
         .map_err(|error| AppError::Internal(format!("decode version content: {error}")))?;
     if let Some(expected) = &row.content_hash {
-        let actual = content_hash(&content_value(&content)?);
+        let actual = content_hash(&stored_content_value(&row.content_json)?);
         if &actual != expected {
             return Err(AppError::Internal(format!(
                 "stored content hash mismatch for {}@{}",
@@ -68,6 +68,13 @@ fn parse_row(row: VersionRow) -> Result<ModelVersion, AppError> {
 fn content_json(content: &VersionContent) -> Result<String, AppError> {
     let value = content_value(content)?;
     Ok(canonical_json(&value))
+}
+
+/// 对**已存储的 content_json** 复核 hash：不经过 `VersionContent` round-trip，
+/// 领域类型的 serde 形态演进不会让已发布版本误报 hash 不符。
+fn stored_content_value(content_json: &str) -> Result<Value, AppError> {
+    serde_json::from_str(content_json)
+        .map_err(|error| AppError::Internal(format!("decode stored content json: {error}")))
 }
 
 fn compat_json(compat: Option<&Compat>) -> Result<Option<String>, AppError> {
@@ -221,6 +228,19 @@ pub async fn latest_published_map(db: &Db) -> Result<BTreeMap<String, u64>, AppE
         .collect())
 }
 
+/// 每个型号一条最高已发布版本（全量 bundle 编译用，避免逐型号回查）。
+pub async fn latest_published_all(db: &Db) -> Result<Vec<ModelVersion>, AppError> {
+    let mut tx = db.begin_read().await?;
+    let sql = format!(
+        "{SELECT} WHERE (model_code, revision) IN \
+         (SELECT model_code, MAX(revision) FROM model_versions WHERE status = 'published' GROUP BY model_code) \
+         ORDER BY model_code"
+    );
+    let rows: Vec<VersionRow> = tx_fetch_all!(&mut tx, &sql)?;
+    tx.commit().await?;
+    rows.into_iter().map(parse_row).collect()
+}
+
 pub async fn update_draft(
     db: &Db,
     version: &ModelVersion,
@@ -281,7 +301,7 @@ pub async fn publish(
     }
     version.validate()?;
     let content = content_json(&version.content)?;
-    let hash = content_hash(&content_value(&version.content)?);
+    let hash = content_hash(&stored_content_value(&content)?);
     let now = now_secs();
     let rows = tx_execute!(
         &mut tx,

@@ -1,6 +1,6 @@
+use crate::domain::content_hash;
 use crate::domain::{now_secs, Projection, ProjectionRules, ProjectionStatus};
 use crate::error::AppError;
-use crate::projection::content_hash;
 use crate::store::{audit, tx_execute, tx_fetch_all, tx_fetch_optional, Db};
 
 const SELECT: &str = "SELECT name, version, output_schema, rules_json, status, content_hash, edit_version, created_at, updated_at, published_at FROM projections";
