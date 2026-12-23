@@ -8,7 +8,7 @@
 
 | 主题 | 决策（why） | 设计（build） | 代码 | 测试 |
 |---|---|---|---|---|
-| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**部分实施**）→ [BusinessProfile/Document V1](decisions/2026-12-23-business-profile-document-v1.md)（**部分实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**部分实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**部分实施**） | `src/domain/`、`src/store/`、`src/projection/`、`src/api/`（M1–M3 第一切片） | `tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/pg_smoke.rs` |
+| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**部分实施**）→ [BusinessProfile/Document V1](decisions/2026-12-23-business-profile-document-v1.md)（**部分实施**）→ [同步消费契约](decisions/2026-12-23-sync-consumer-contract.md)（**部分实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**部分实施**）→ [详细架构设计 v1.1](designs/2026-12-23-platform-architecture-design.md)（**部分实施**） | `src/domain/`、`src/store/`、`src/projection/`、`src/api/`（M1–M3 第一切片） | `tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/pg_smoke.rs` |
 
 ## conventions/ — 规范约束（必须遵守）
 
@@ -22,6 +22,7 @@
 |---|---|---|
 | [2026-12-22-platform-scope-identity-versioning.md](decisions/2026-12-22-platform-scope-identity-versioning.md) | 平台定位（型号库非资产库）、身份（`model_code` + 候选键 + OEM 等价，条码不进平台）、版本（发布不可变 + revision 单调 + 硬件 rev 触发）、投影（命名投影 + 确定性编译）、同步契约（权威源）、与 rs-iot 的边界 | **部分实施** |
 | [2026-12-23-business-profile-document-v1.md](decisions/2026-12-23-business-profile-document-v1.md) | BusinessProfile V1 选择语义（模型级、`*`/`tag:`/`semantic:`、未命中严格报错）、`extend` 不覆盖基础语义、投影 `business_profile`/`business_profiles`/`docs` 开关、Document 外链/owner/checksum/ID 规则 | **部分实施** |
+| [2026-12-23-sync-consumer-contract.md](decisions/2026-12-23-sync-consumer-contract.md) | 同步消费契约：hash 校验位置（原始 JSON，rs-iot 不重算）、rs-iot 模型新增 `provenance`/`comm_profiles`/`business_fields`/`semantic`、`sync/adopt` 替换式收编、旧版本回滚行为 | **部分实施** |
 
 ## designs/ — 设计定稿（怎么做，日期命名）
 

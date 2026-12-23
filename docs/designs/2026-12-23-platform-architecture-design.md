@@ -151,16 +151,19 @@ GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3,...
 [platform]   GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=...
                     │  TLS
                     ▼
-[sync agent] 校验 envelope.schema → 逐模型校验 content_hash → POST 本地 rs-iot /api/v1/sync/apply
+[sync agent] 校验 envelope.schema → 逐模型对原始 JSON 校验 content_hash → POST 本地 rs-iot /api/v1/sync/apply
                     │
                     ▼
-[rs-iot]    按 model_id（code@revision）幂等插入：applied / skipped / 409
-            → cache::reload（effective）→ 设备 devreg pin 到该版本
+[rs-iot]    入口再校验原始 JSON hash → 按 model_id（code@revision）幂等插入：applied / skipped / 409
+            → set_models_batch（单次 cache::reload）→ 设备 devreg pin 到该版本
 ```
 
 - **无反向写**：V1 rs-iot 不向平台回写任何数据（发现队列、现场覆盖都不上传）。
 - 平台不可达时，rs-iot 继续用已物化的模型运行；同步器重试即可。
 - `retire` 只改平台状态；rs-iot 侧按引用守卫决定能否删除（有设备引用 → 409）。
+- **hash 校验口径**：`content_hash` 只对平台编译模型 JSON（去 provenance）计算；同步器与 rs-iot 均对原始 JSON 复核，rs-iot 不基于本地序列化重算。
+- **adopt**：仅对已存在且 `model_id == source_id@revision` 的本地记录做替换式收编（平台模型替换本地内容 + 引用设备预检）；旧本地 id 不原地改名。
+- **rs-iot 字段**：`DeviceModel` 增加可选 `provenance`/`comm_profiles`/`business_fields`，`TagTemplate` 增加可选 `semantic`；`attachments` 不进 rs-iot V1。
 
 ### 4.4 检索路径
 
@@ -679,7 +682,8 @@ format = "text"                    # text | json
 - **幂等**：按 `model_code + revision + content_hash`；同版本同 hash 跳过，同版本不同 hash 拒绝（`immutability_violation`）。
 - **退役**：平台状态只标 `retired`；rs-iot 侧按引用守卫决定能否删。
 - **离线**：bundle 可缓存；rs-iot 不依赖平台在线运行。
-- **同步器**：独立 CLI/组件（M3），负责 TLS 拉取、schema 校验、hash 复核、重试与落盘。
+- **同步器**：独立 CLI/组件（M3），负责 TLS 拉取、schema 校验、原始 JSON hash 复核、重试与调用本地 rs-iot `/api/v1/sync/apply`。
+- **adopt 语义**：`sync/adopt` 用平台 bundle 模型替换同 id 本地记录（要求 `model_id == source_id@revision` 且引用设备预检通过），不是给任意旧本地模型原地挂 provenance。
 
 ## 11. 检索与定位
 

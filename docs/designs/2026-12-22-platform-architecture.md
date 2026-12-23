@@ -89,7 +89,7 @@ draft ──publish──> published ──retire──> retired
 ### 4.2 平台义务
 
 1. **版本单调**：同一 `source_id` 的 `revision` 只增不减、永不复用。
-2. **发布后不可变**：同一 `revision` 的模型 JSON 逐字节稳定；消费方以 `content_hash` 复核，冲突即拒绝。`content_hash` 只覆盖模型不可变核心；资料 / profile 定义等可变信息作为 envelope `attachments` sidecar 下发，不进入模型 JSON 或 hash。
+2. **发布后不可变**：同一 `revision` 的模型 JSON 逐字节稳定；消费方以 `content_hash` 复核，冲突即拒绝。`content_hash` 只覆盖模型不可变核心；资料 / profile 定义等可变信息作为 envelope `attachments` sidecar 下发，不进入模型 JSON 或 hash。**校验位置**：同步器与 rs-iot 入口对原始 bundle JSON 复核；rs-iot 不基于本地 `DeviceModel` 重序列化重算（其缺省字段会补 `null`，口径不同），`provenance.content_hash` 原样保存用于幂等/冲突比较。
 3. **投影裁剪**：按 §三规则，不下发文档 / 业务扩展 / 条码规则 / 品类树。
 4. **`model_id` 形态**：`<model_code>@<revision>`；`model_code` 必须 slug 化（不能含 `.`，因消费方 `valid_id` 禁 `.`）。
 
@@ -120,6 +120,13 @@ draft ──publish──> published ──retire──> retired
 
 - `attachments` 只在投影显式打开 `embed_business_profiles` / `embed_documents` 时出现；为空时省略。
 - attachments 不参与 `content_hash`：资料可 PATCH/DELETE、profile 集合可增长，若进入 hash 会让同一 `model@rev` 的 hash 漂移并触发消费方 `immutability_violation`。
+- rs-iot V1 只消费 `models[]`，忽略 `attachments`。
+
+### 4.5 消费侧模型字段与 adopt
+
+- rs-iot `DeviceModel` 新增可选字段 `provenance`、`comm_profiles`、`business_fields`，`TagTemplate` 新增可选 `semantic`；全部 `serde(default, skip_serializing_if = "Option::is_none")`，旧本地模型序列化逐字节不变。
+- `comm_profiles` / `business_fields` 是平台 wire 的已知字段，必须落具名字段，不能落入 `extra`（`extra` 只允许 `x_*`）。
+- `sync/adopt` = 显式替换式收编：仅对已存在且 `model_id == source_id@revision` 的本地记录，用平台 bundle 模型替换并挂 provenance；引用设备校验不过则 409；旧本地 id 不原地改名，迁移走平台模型 + 显式 retarget。
 
 ## 五、检索（定位模型）
 
