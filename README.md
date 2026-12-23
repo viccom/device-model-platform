@@ -30,7 +30,7 @@ pnpm dev                  # http://127.0.0.1:5275；/api 代理到 DMP_API_BASE�
 - 使用平台 bootstrap `[auth].token` 或管理员创建的用户 Token 登录；角色为 viewer / editor / admin。
 - 已覆盖总览、定位、型号/版本/资料/业务子集/标识/Bundle、厂商、品类、投影、资料、用户与审计。
 - 可选环境变量：`DMP_API_BASE`（Vite 代理目标）、`VITE_API_BASE`（直接 API 基址）、`CHROME_PATH`（Playwright 本机 Chromium）。
-- 门禁：`just frontend-check`（typecheck + Vitest + build）、`just frontend-e2e`（Playwright，mock API 确定性运行）。
+- 门禁：`just frontend-check`（ESLint + typecheck + Vitest + build）、`just frontend-e2e`（Playwright，mock API 确定性运行）。
 
 ### 同步到本地 rs-iot
 

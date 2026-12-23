@@ -61,7 +61,7 @@ just docs         # 文档宪法：状态块/实施块/索引/链接/代码路�
 just lint         # cargo clippy -j 2 --all-targets -- -D warnings
 just test         # cargo test -j 2
 just check        # 以上全部
-just frontend-check  # 前端 typecheck + Vitest + build（先安装 frontend 依赖）
+just frontend-check  # 前端 ESLint + typecheck + Vitest + build（先安装 frontend 依赖）
 just frontend-e2e    # Playwright 主流程（mock API，确定性）
 ```
 
