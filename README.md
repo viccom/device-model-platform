@@ -3,7 +3,7 @@
 工业设备模型目录（Rust）：厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影。
 平台是**型号库**，不是设备资产库——一个模型描述一批档案基本相同的设备，设备个体归采集侧（rs-iot / 现场）。
 
-> 状态：M1–M2 已实施（目录 CRUD、候选键检索、版本生命周期、投影编译与 bundle、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
+> 状态：M1–M2 已实施；M3 第一切片已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
 
 ## 它解决什么
 
@@ -25,6 +25,8 @@ API 使用 Bearer Token；`/healthz`、`/readyz` 不鉴权。主要入口：
 - `GET/POST /api/v1/categories`、`GET/PATCH /api/v1/categories/{category_id}`
 - `GET/POST /api/v1/models`、`GET/PATCH /api/v1/models/{model_code}`
 - `GET/POST /api/v1/models/{model_code}/versions`、`GET/PATCH /api/v1/models/{model_code}/versions/{revision}`、`POST .../publish`、`POST .../retire`
+- `GET/POST /api/v1/models/{model_code}/business-profiles`、`GET/PATCH /api/v1/models/{model_code}/business-profiles/{profile_id}`、`POST .../publish`
+- `GET/POST /api/v1/documents`、`GET/PATCH/DELETE /api/v1/documents/{doc_id}`
 - `GET/POST /api/v1/projections`、`POST /api/v1/projections/{name}/{version}/publish`
 - `GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3`
 - `GET /api/v1/search?q=...&vendor_id=...&category_id=...`
@@ -34,6 +36,7 @@ PostgreSQL 可选测试：`DMP_TEST_PG_URL=postgres://... just test-pg`（仅指
 ## 文档
 
 - 决策：[平台范围、身份与版本](docs/decisions/2026-12-22-platform-scope-identity-versioning.md)
+- 决策：[BusinessProfile 与 Document V1](docs/decisions/2026-12-23-business-profile-document-v1.md)
 - 架构与路线：[M0–M3](docs/designs/2026-12-22-platform-architecture.md)
 - 文档纪律：[conventions/documentation.md](docs/conventions/documentation.md)
 - 索引：[docs/README.md](docs/README.md)

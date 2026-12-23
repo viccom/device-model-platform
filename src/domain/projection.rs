@@ -33,6 +33,8 @@ pub struct ProjectionInclude {
     #[serde(default)]
     pub business_profiles: bool,
     #[serde(default)]
+    pub business_profile: Option<String>,
+    #[serde(default)]
     pub docs: bool,
 }
 
@@ -44,6 +46,7 @@ impl Default for ProjectionInclude {
             extensions: default_extensions(),
             comm_profiles: default_comm_profiles(),
             business_profiles: false,
+            business_profile: None,
             docs: false,
         }
     }
@@ -172,11 +175,8 @@ impl ProjectionRules {
                 ));
             }
         }
-        if include.docs || include.business_profiles {
-            return Err(AppError::validation(
-                "rules",
-                "M2 projections must not include docs or business_profiles",
-            ));
+        if let Some(profile) = &include.business_profile {
+            crate::domain::validate::validate_slug("rules.business_profile", profile)?;
         }
         Ok(())
     }

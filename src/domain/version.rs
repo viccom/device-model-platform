@@ -317,7 +317,7 @@ impl ModelVersion {
     }
 }
 
-fn validate_version_id(field: &str, value: &str) -> Result<(), AppError> {
+pub(crate) fn validate_version_id(field: &str, value: &str) -> Result<(), AppError> {
     let valid = !value.is_empty()
         && !value
             .chars()

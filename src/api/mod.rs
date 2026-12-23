@@ -1,7 +1,9 @@
 //! HTTP API：路由、鉴权、DTO 与健康检查。
 
 mod auth;
+mod business_profiles;
 mod categories;
+mod documents;
 mod dto;
 mod models;
 mod precondition;
@@ -49,7 +51,9 @@ pub fn router(state: AppState) -> Router {
         .merge(categories::router())
         .merge(models::router())
         .merge(versions::router())
+        .merge(business_profiles::router())
         .merge(projections::router())
+        .merge(documents::router())
         .merge(sync::router())
         .merge(search::router())
         .route_layer(axum::middleware::from_fn_with_state(

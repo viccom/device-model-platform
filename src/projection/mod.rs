@@ -1,10 +1,13 @@
 //! 投影求值、规范化 JSON、content_hash 与 bundle 编译。
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::domain::{
-    Category, CommProfile, DeviceModel, ModelVersion, Projection, ProjectionRules, TagSelection,
+    selector_matches, BusinessProfile, BusinessProfileStatus, Category, CommProfile, DeviceModel,
+    Document, DocumentOwnerType, ModelVersion, Projection, ProjectionRules, TagSelection,
     TagTemplate, Vendor,
 };
 use crate::error::AppError;
@@ -65,6 +68,14 @@ fn hex(bytes: &[u8]) -> String {
     output
 }
 
+/// 投影编译时按需加载的可选上下文。默认空上下文保持 M2 行为不变。
+#[derive(Debug, Clone, Default)]
+pub struct ProjectionContext {
+    pub business_profile: Option<BusinessProfile>,
+    pub business_profiles: Vec<BusinessProfile>,
+    pub documents: Vec<Document>,
+}
+
 /// 编译一个版本为 rs-iot 形态的模型（不含 provenance）。
 pub fn compile_model(
     model: &DeviceModel,
@@ -72,6 +83,25 @@ pub fn compile_model(
     category: &Category,
     version: &ModelVersion,
     projection: &Projection,
+) -> Result<(Value, String), AppError> {
+    compile_model_with_context(
+        model,
+        vendor,
+        category,
+        version,
+        projection,
+        &ProjectionContext::default(),
+    )
+}
+
+/// 编译一个版本，并可选应用 BusinessProfile 与附加文档。
+pub fn compile_model_with_context(
+    model: &DeviceModel,
+    vendor: &Vendor,
+    category: &Category,
+    version: &ModelVersion,
+    projection: &Projection,
+    context: &ProjectionContext,
 ) -> Result<(Value, String), AppError> {
     if version.status != crate::domain::ModelVersionStatus::Published
         && version.status != crate::domain::ModelVersionStatus::Retired
@@ -86,13 +116,40 @@ pub fn compile_model(
         ));
     }
 
+    let selected_profile = match &projection.rules.include().business_profile {
+        Some(profile_id) => {
+            let profile = context
+                .business_profile
+                .as_ref()
+                .filter(|profile| {
+                    profile.profile_id == *profile_id && profile.model_code == model.model_code
+                })
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "rules.business_profile",
+                        format!(
+                            "published business profile {profile_id:?} is not available for model {}",
+                            model.model_code
+                        ),
+                    )
+                })?;
+            if profile.status != BusinessProfileStatus::Published {
+                return Err(AppError::Immutable(
+                    "only published business profiles can be applied".to_string(),
+                ));
+            }
+            Some(profile)
+        }
+        None => None,
+    };
+    let selected_tags = select_profile_tags(&version.content.tags, selected_profile)?;
     let params: Vec<Value> = version
         .content
         .params
         .iter()
         .map(|param| Value::String(param.name.clone()))
         .collect();
-    let tags = project_tags(&version.content.tags, &projection.rules)?;
+    let tags = project_tags(&selected_tags, &projection.rules)?;
     let comm_profiles = project_comm_profiles(&version.content.comm_profiles, &projection.rules);
 
     let mut object = Map::new();
@@ -109,12 +166,131 @@ pub fn compile_model(
     object.insert("params".to_string(), Value::Array(params));
     object.insert("tags".to_string(), Value::Array(tags));
     object.insert("comm_profiles".to_string(), Value::Array(comm_profiles));
+    if let Some(profile) = selected_profile {
+        validate_business_fields(profile, &version.content.tags)?;
+        if !profile.extend.is_empty() {
+            object.insert(
+                "business_fields".to_string(),
+                serde_json::to_value(&profile.extend).map_err(|error| {
+                    AppError::Internal(format!("encode business fields: {error}"))
+                })?,
+            );
+        }
+    }
+    if projection.rules.include().business_profiles {
+        let mut profiles: Vec<&BusinessProfile> = context
+            .business_profiles
+            .iter()
+            .filter(|profile| {
+                profile.model_code == model.model_code
+                    && profile.status == BusinessProfileStatus::Published
+            })
+            .collect();
+        profiles.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
+        object.insert(
+            "business_profiles".to_string(),
+            serde_json::to_value(profiles).map_err(|error| {
+                AppError::Internal(format!("encode business profiles: {error}"))
+            })?,
+        );
+    }
+    if projection.rules.include().docs {
+        let mut documents: Vec<&Document> = context
+            .documents
+            .iter()
+            .filter(|document| document_matches(document, vendor, model, version))
+            .collect();
+        documents.sort_by(|left, right| left.doc_id.cmp(&right.doc_id));
+        object.insert(
+            "documents".to_string(),
+            serde_json::to_value(documents)
+                .map_err(|error| AppError::Internal(format!("encode documents: {error}")))?,
+        );
+    }
     let value = Value::Object(object);
     let hash = content_hash(&value);
     Ok((value, hash))
 }
 
-fn project_tags(tags: &[TagTemplate], rules: &ProjectionRules) -> Result<Vec<Value>, AppError> {
+fn select_profile_tags<'a>(
+    tags: &'a [TagTemplate],
+    profile: Option<&BusinessProfile>,
+) -> Result<Vec<&'a TagTemplate>, AppError> {
+    let Some(profile) = profile else {
+        return Ok(tags.iter().collect());
+    };
+    if profile.select.is_empty() || profile.select.iter().any(|selector| selector.trim() == "*") {
+        return Ok(tags.iter().collect());
+    }
+
+    let mut matched = vec![false; profile.select.len()];
+    let mut selected = Vec::new();
+    for tag in tags {
+        let mut include = false;
+        for (index, selector) in profile.select.iter().enumerate() {
+            if selector_matches(selector, tag) {
+                matched[index] = true;
+                include = true;
+            }
+        }
+        if include {
+            selected.push(tag);
+        }
+    }
+    if let Some((index, _)) = matched.iter().enumerate().find(|(_, matched)| !**matched) {
+        return Err(AppError::validation(
+            "business_profile.select",
+            format!(
+                "selector {:?} matched no tags in this model version",
+                profile.select[index]
+            ),
+        ));
+    }
+    Ok(selected)
+}
+
+fn validate_business_fields(
+    profile: &BusinessProfile,
+    tags: &[TagTemplate],
+) -> Result<(), AppError> {
+    for field in &profile.extend {
+        for tag in tags {
+            if field.name == tag.name {
+                return Err(AppError::validation(
+                    "business_profile.extend",
+                    format!("business field {:?} conflicts with a base tag", field.name),
+                ));
+            }
+            if field.semantic.is_some() && field.semantic == tag.semantic {
+                return Err(AppError::validation(
+                    "business_profile.extend",
+                    format!(
+                        "business field {:?} conflicts with a base semantic",
+                        field.name
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn document_matches(
+    document: &Document,
+    vendor: &Vendor,
+    model: &DeviceModel,
+    version: &ModelVersion,
+) -> bool {
+    match document.owner_type {
+        DocumentOwnerType::Vendor => document.owner_id == vendor.vendor_id,
+        DocumentOwnerType::Model => document.owner_id == model.model_code,
+        DocumentOwnerType::Version => {
+            document.owner_id == format!("{}@{}", model.model_code, version.revision)
+        }
+    }
+}
+
+fn project_tags(tags: &[&TagTemplate], rules: &ProjectionRules) -> Result<Vec<Value>, AppError> {
     let selected: Option<Vec<&str>> = match &rules.include().tags {
         TagSelection::All(_) => None,
         TagSelection::List(values) => Some(values.iter().map(String::as_str).collect()),
@@ -215,10 +391,23 @@ pub fn compile_bundle(
     entries: &[(DeviceModel, Vendor, Category, ModelVersion)],
     generated_at: i64,
 ) -> Result<(Value, Vec<(String, String)>), AppError> {
+    compile_bundle_with_context(projection, entries, &BTreeMap::new(), generated_at)
+}
+
+/// 编译 bundle，并为每个 `model_code@revision` 提供可选上下文。
+pub fn compile_bundle_with_context(
+    projection: &Projection,
+    entries: &[(DeviceModel, Vendor, Category, ModelVersion)],
+    contexts: &BTreeMap<String, ProjectionContext>,
+    generated_at: i64,
+) -> Result<(Value, Vec<(String, String)>), AppError> {
     let mut models = Vec::with_capacity(entries.len());
     let mut hashes = Vec::with_capacity(entries.len());
     for (model, vendor, category, version) in entries {
-        let (compiled, hash) = compile_model(model, vendor, category, version, projection)?;
+        let key = format!("{}@{}", model.model_code, version.revision);
+        let context = contexts.get(&key).cloned().unwrap_or_default();
+        let (compiled, hash) =
+            compile_model_with_context(model, vendor, category, version, projection, &context)?;
         let mut with_provenance = compiled.clone();
         let object = with_provenance
             .as_object_mut()
@@ -235,7 +424,7 @@ pub fn compile_bundle(
                 "content_hash": hash,
             }),
         );
-        hashes.push((format!("{}@{}", model.model_code, version.revision), hash));
+        hashes.push((key, hash));
         models.push(with_provenance);
     }
     let envelope = json!({

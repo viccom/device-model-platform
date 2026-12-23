@@ -1,13 +1,17 @@
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 
 use crate::api::dto::BundleQuery;
 use crate::api::{ApiQuery, AppState};
-use crate::domain::{now_secs, ModelVersionStatus};
+use crate::domain::{
+    now_secs, Category, DeviceModel, ModelVersion, ModelVersionStatus, Projection, Vendor,
+};
 use crate::error::AppError;
-use crate::projection::compile_bundle;
-use crate::store::{category, model, projection, vendor, version};
+use crate::projection::{compile_bundle_with_context, ProjectionContext};
+use crate::store::{business_profile, category, document, model, projection, vendor, version};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/sync/bundle", get(bundle))
@@ -110,8 +114,74 @@ async fn bundle(
         }
     }
 
-    let (envelope, _) = compile_bundle(&projection, &entries, now_secs())?;
+    let contexts = load_contexts(&state, &projection, &entries).await?;
+    let (envelope, _) = compile_bundle_with_context(&projection, &entries, &contexts, now_secs())?;
     Ok(Json(envelope))
+}
+
+async fn load_contexts(
+    state: &AppState,
+    projection: &Projection,
+    entries: &[(DeviceModel, Vendor, Category, ModelVersion)],
+) -> Result<BTreeMap<String, ProjectionContext>, AppError> {
+    let include = projection.rules.include();
+    let mut contexts = BTreeMap::new();
+    for (model, vendor, _, version) in entries {
+        let mut context = ProjectionContext::default();
+        if include.business_profile.is_some() || include.business_profiles {
+            let profiles =
+                business_profile::list(&state.db, &model.model_code, Some("published")).await?;
+            if let Some(profile_id) = &include.business_profile {
+                let profile = profiles
+                    .iter()
+                    .find(|profile| profile.profile_id == *profile_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        AppError::validation(
+                            "business_profile",
+                            format!(
+                                "published business profile {profile_id:?} is not available for model {}",
+                                model.model_code
+                            ),
+                        )
+                    })?;
+                context.business_profile = Some(profile);
+            }
+            context.business_profiles = profiles;
+        }
+        if include.docs {
+            let mut documents = Vec::new();
+            documents.extend(list_documents(&state.db, "vendor", &vendor.vendor_id).await?);
+            documents.extend(list_documents(&state.db, "model", &model.model_code).await?);
+            let version_owner = format!("{}@{}", model.model_code, version.revision);
+            documents.extend(list_documents(&state.db, "version", &version_owner).await?);
+            context.documents = documents;
+        }
+        contexts.insert(
+            format!("{}@{}", model.model_code, version.revision),
+            context,
+        );
+    }
+    Ok(contexts)
+}
+
+async fn list_documents(
+    db: &crate::store::Db,
+    owner_type: &str,
+    owner_id: &str,
+) -> Result<Vec<crate::domain::Document>, AppError> {
+    let mut documents = Vec::new();
+    let mut offset = 0_i64;
+    loop {
+        let page = document::list(db, Some(owner_type), Some(owner_id), None, 200, offset).await?;
+        let count = page.len();
+        documents.extend(page);
+        if count < 200 {
+            break;
+        }
+        offset += 200;
+    }
+    Ok(documents)
 }
 
 async fn latest_available(

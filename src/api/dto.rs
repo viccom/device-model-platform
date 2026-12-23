@@ -1,7 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::domain::{
-    Category, Compat, DeviceModel, Extensions, ModelIdentifier, ModelStatus, ProjectionRules,
+    BusinessField, BusinessProfile, BusinessProfileStatus, Category, Compat, DeviceModel, Document,
+    DocumentOwnerType, DocumentType, Extensions, ModelIdentifier, ModelStatus, ProjectionRules,
     SemanticTag, Vendor, VersionContent,
 };
 
@@ -380,4 +381,174 @@ pub struct BundleQuery {
     pub category: Option<String>,
     #[serde(default)]
     pub include_retired: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateBusinessProfileRequest {
+    pub profile_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub select: Vec<String>,
+    #[serde(default)]
+    pub extend: Vec<BusinessField>,
+    #[serde(default)]
+    pub desc: Option<String>,
+}
+
+impl CreateBusinessProfileRequest {
+    pub fn into_profile(self, model_code: &str, now: i64) -> BusinessProfile {
+        BusinessProfile {
+            model_code: model_code.to_string(),
+            profile_id: self.profile_id,
+            name: self.name,
+            select: self.select,
+            extend: self.extend,
+            status: BusinessProfileStatus::Draft,
+            desc: self.desc,
+            edit_version: 1,
+            created_at: now,
+            updated_at: now,
+            published_at: None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchBusinessProfileRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub select: Option<Vec<String>>,
+    #[serde(default)]
+    pub extend: Option<Vec<BusinessField>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub desc: Option<Option<String>>,
+}
+
+impl PatchBusinessProfileRequest {
+    pub fn apply_to(self, profile: &mut BusinessProfile) {
+        if let Some(name) = self.name {
+            profile.name = name;
+        }
+        if let Some(select) = self.select {
+            profile.select = select;
+        }
+        if let Some(extend) = self.extend {
+            profile.extend = extend;
+        }
+        if let Some(desc) = self.desc {
+            profile.desc = desc;
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BusinessProfileListQuery {
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDocumentRequest {
+    #[serde(default)]
+    pub doc_id: Option<String>,
+    pub owner_type: DocumentOwnerType,
+    pub owner_id: String,
+    pub doc_type: DocumentType,
+    pub title: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub lang: Option<String>,
+    pub uri: String,
+    #[serde(default)]
+    pub checksum: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+impl CreateDocumentRequest {
+    pub fn into_document(self, doc_id: String, now: i64) -> Document {
+        Document {
+            doc_id,
+            owner_type: self.owner_type,
+            owner_id: self.owner_id,
+            doc_type: self.doc_type,
+            title: self.title,
+            version: self.version,
+            lang: self.lang,
+            uri: self.uri,
+            checksum: self.checksum,
+            notes: self.notes,
+            edit_version: 1,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchDocumentRequest {
+    #[serde(default)]
+    pub owner_type: Option<DocumentOwnerType>,
+    #[serde(default)]
+    pub owner_id: Option<String>,
+    #[serde(default)]
+    pub doc_type: Option<DocumentType>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub version: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub lang: Option<Option<String>>,
+    #[serde(default)]
+    pub uri: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub checksum: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub notes: Option<Option<String>>,
+}
+
+impl PatchDocumentRequest {
+    pub fn apply_to(self, document: &mut Document) {
+        if let Some(owner_type) = self.owner_type {
+            document.owner_type = owner_type;
+        }
+        if let Some(owner_id) = self.owner_id {
+            document.owner_id = owner_id;
+        }
+        if let Some(doc_type) = self.doc_type {
+            document.doc_type = doc_type;
+        }
+        if let Some(title) = self.title {
+            document.title = title;
+        }
+        if let Some(version) = self.version {
+            document.version = version;
+        }
+        if let Some(lang) = self.lang {
+            document.lang = lang;
+        }
+        if let Some(uri) = self.uri {
+            document.uri = uri;
+        }
+        if let Some(checksum) = self.checksum {
+            document.checksum = checksum;
+        }
+        if let Some(notes) = self.notes {
+            document.notes = notes;
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DocumentListQuery {
+    pub owner_type: Option<DocumentOwnerType>,
+    pub owner_id: Option<String>,
+    pub doc_type: Option<DocumentType>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
 }

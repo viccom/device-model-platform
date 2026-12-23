@@ -1,6 +1,8 @@
 pub mod audit;
+pub mod business_profile;
 pub mod category;
 pub mod db;
+pub mod document;
 pub mod model;
 pub mod projection;
 pub mod search;

@@ -1,12 +1,12 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：partially-implemented（M1–M2 已落地；M3 待实施）
+> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片已落地，同步/RBAC/UI 待实施）
 > **日期**：2026-12-23
-> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
+> **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
 > **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`
-> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
-> **遗留**：M3（BusinessProfile、同步器与 rs-iot 联调、RBAC/OIDC、管理 UI）
-> **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）
+> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/m3_profiles_documents.rs`（业务子集/资料/投影开关）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
+> **遗留**：M3（同步器与 rs-iot 联调、RBAC/OIDC、管理 UI）
+> **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）、[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)（M3 第一切片）
 > **总览与契约**：[2026-12-22-platform-architecture.md](2026-12-22-platform-architecture.md)（同步契约 §四 的权威源）
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
 > **说明**：本文是详细架构设计；方向与契约以决策文档和 2026-12-22 总览为准。本版按 2026-12-23 审核意见细化：数据流、设备模型字段与校验、技术选型；存储定为**初版同时支持 SQLite 与 PostgreSQL，自动化测试以 SQLite 为主**。
@@ -350,6 +350,8 @@ q / vendor_id / category_id
 | `extend` | BusinessField[] | 否 | 附加业务字段（不覆盖基础语义） |
 | `status` | enum | 是 | `draft` / `published` |
 | `desc` | string? | 否 | |
+| `edit_version` | i64 | 是 | 草稿乐观锁；发布后冻结 |
+| `published_at` | i64? | 发布后必填 | |
 
 #### Projection（消费投影）
 
@@ -376,6 +378,7 @@ q / vendor_id / category_id
 | `uri` | string | 是 | 仅 `http://` / `https://` |
 | `checksum` | string? | 否 | `sha256:...` |
 | `notes` | string? | 否 | |
+| `edit_version` | i64 | 是 | 乐观锁 |
 
 ### 5.3 关系与聚合边界
 
@@ -486,6 +489,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
     "tag_fields": ["name", "semantic", "data_type", "unit", "rw", "addr_template", "props", "desc"],
     "extensions": ["x_*"],
     "comm_profiles": "all",
+    "business_profile": null,
     "business_profiles": false,
     "docs": false
   }
@@ -495,7 +499,9 @@ DeviceModel:    active ──deprecate──▶ deprecated
 - `tags`: `"all"` 或显式列表 / 语义点选择器。
 - `extensions`: 透传的 `x_*` 前缀列表（默认 `["x_*"]`，空数组 = 不透传）。
 - `comm_profiles`: `"all"` 或指定 `profile_id` 列表。
-- `docs` / `business_profiles`: 默认 `false`（rs-iot 不需要）。
+- `business_profile`: 可选，应用一个已发布的型号级业务子集；见 ADR `2026-12-23-business-profile-document-v1.md`。
+- `business_profiles`: 默认 `false`；需要把 profile 定义一并输出时打开（rs-iot 不需要）。
+- `docs`: 默认 `false`；需要把厂商/型号/版本资料引用一并输出时打开（rs-iot 不需要）。
 
 ### 7.2 编译管线
 
@@ -521,7 +527,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 | `tag.name/data_type/unit/rw/addr_template/semantic/props/desc` | 是 | `addr_template` 在 rs-iot 侧叫 `addr` |
 | `tag.x_*` | 是（默认） | 走 rs-iot `extra` 透传 |
 | `comm_profiles` | 是 | 默认参数，供同步器/运维参考；rs-iot 运行时以 `bind`/`app_config` 为准 |
-| `documents` / `business_profiles` / 品类树 | 否 | 平台内部信息 |
+| `documents` / `business_profiles` / 品类树 | 默认否 | 只有投影显式打开时才输出；rs-iot 默认不消费 |
 | `provenance` | 是 | 平台契约字段 |
 
 ## 8. 存储与双后端
@@ -706,6 +712,11 @@ format = "text"                    # text | json
 | POST | `/api/v1/models/{model_code}/versions/{revision}/publish` | 发布（冻结 + hash） |
 | POST | `/api/v1/models/{model_code}/versions/{revision}/retire` | 退役 |
 | GET/POST | `/api/v1/projections` | 投影清单 / 定义 |
+| GET/POST | `/api/v1/models/{model_code}/business-profiles` | 业务子集清单 / 新建 draft |
+| GET/PATCH | `/api/v1/models/{model_code}/business-profiles/{profile_id}` | 业务子集详情 / 改 draft（`If-Match`） |
+| POST | `/api/v1/models/{model_code}/business-profiles/{profile_id}/publish` | 发布业务子集（发布后冻结） |
+| GET/POST | `/api/v1/documents` | 资料清单 / 登记外链 |
+| GET/PATCH/DELETE | `/api/v1/documents/{doc_id}` | 资料详情 / 修改 / 删除 |
 | GET | `/api/v1/sync/bundle?projection=&models=&vendor=&include_retired=` | 编译 bundle |
 | GET | `/api/v1/search?q=` | 多候选键检索（三态） |
 | GET/POST | `/api/v1/documents` | 资料登记（外链 + 校验和） |
@@ -774,8 +785,9 @@ migrations/
 |---|---|---|
 | M0（已完成） | 仓库骨架、门禁、文档体系 | `just check` 全绿 |
 | M1（已完成） | 配置/双后端 store + migrations、Vendor/Category/DeviceModel CRUD、候选键/别名/OEM、检索三态、API Token、审计基本盘 | SQLite 单测 + API e2e 全绿；检索 golden |
-| M2 | ModelVersion 生命周期（draft/publish/retire）、content 快照与 hash、Projection 编译、bundle 端点、协议地址校验器（modbus/opcua） | golden 字节一致；并发发布唯一约束验证；PG 可选测试可跑 |
-| M3 | BusinessProfile、同步器与 rs-iot 联调、用户/RBAC（或 OIDC）、可选管理 UI | 跨仓联调记录；权限矩阵 |
+| M2（已完成） | ModelVersion 生命周期（draft/publish/retire）、content 快照与 hash、Projection 编译、bundle 端点、协议地址校验器（modbus/opcua） | golden 字节一致；并发发布唯一约束验证；PG 可选测试可跑 |
+| M3（第一切片已完成） | BusinessProfile、Document、投影可选应用 | 业务子集/资料 API 与投影开关测试全绿 |
+| M3（待实施） | 同步器与 rs-iot 联调、用户/RBAC（或 OIDC）、可选管理 UI | 跨仓联调记录；权限矩阵 |
 
 ## 17. 风险与待决
 

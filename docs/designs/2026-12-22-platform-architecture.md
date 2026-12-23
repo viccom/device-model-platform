@@ -1,12 +1,13 @@
 # 设备模型平台架构与路线（M0–M3）
 
-> **状态**：partially-implemented（M0–M2 已落地；M3 待实施）
+> **状态**：partially-implemented（M0–M2 已落地；M3 第一切片已落地，同步/RBAC/UI 待实施）
 > **日期**：2026-12-22
-> **实施**：M0 仓库骨架与门禁；2026-12-23 完成 M1 目录/检索与 M2 版本生命周期/投影 bundle
+> **实施**：M0 仓库骨架与门禁；2026-12-23 完成 M1 目录/检索、M2 版本生命周期/投影 bundle、M3 第一切片 BusinessProfile/Document
 > **代码**：`src/lib.rs`、`src/main.rs`、`src/config.rs`、`src/domain/`、`src/store/`、`src/api/`
-> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/pg_smoke.rs`
-> **遗留**：M3 BusinessProfile/同步器/RBAC/UI
+> **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/pg_smoke.rs`
+> **遗留**：M3 同步器/RBAC/UI
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)
+> **决策**：[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
 > **详细设计**：[2026-12-23-platform-architecture-design.md](2026-12-23-platform-architecture-design.md)（v1.1 accepted，M1 已实施）
 

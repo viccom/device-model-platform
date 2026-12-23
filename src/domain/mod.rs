@@ -1,5 +1,7 @@
 pub mod addr_validator;
+pub mod business_profile;
 pub mod category;
+pub mod document;
 pub mod model;
 pub mod projection;
 pub mod search;
@@ -10,7 +12,12 @@ pub mod version;
 pub use addr_validator::{
     parse_placeholders, resolve, validate_modbus_address, validate_opcua_address,
 };
+pub use business_profile::{
+    parse_selector, selector_matches, BusinessField, BusinessProfile, BusinessProfileStatus,
+    BusinessSelector,
+};
 pub use category::{Category, SemanticTag};
+pub use document::{Document, DocumentOwnerType, DocumentType};
 pub use model::{DeviceModel, IdentifierScheme, ModelIdentifier, ModelStatus};
 pub use projection::{
     CommSelection, Projection, ProjectionInclude, ProjectionRules, ProjectionStatus, TagSelection,
