@@ -1,0 +1,3 @@
+# 行尾归一：文本文件仓库内与检出一律 LF（沿用 rs-iot 约定）。
+* text=auto eol=lf
+

@@ -1,0 +1,9 @@
+[package]
+name = "device-model-platform"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+description = "Versioned catalog of industrial device models (vendor / model / yearly revision) consumed by rs-iot edge collectors."
+publish = false
+
+[dependencies]

@@ -1,0 +1,150 @@
+# 设备模型平台架构与路线（M0–M3）
+
+> **状态**：accepted（架构方向与分期定稿；M0 骨架已建，业务功能未实施）
+> **日期**：2026-12-22
+> **实施**：未开始（M0 仅有仓库骨架：Cargo / justfile / 文档门禁；领域类型未落地）
+> **代码**：`src/lib.rs`、`src/main.rs`（骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/api/`（拟建）
+> **测试**：计划新增 `tests/`（拟建）；M1 起按 TDD 建立
+> **遗留**：全部（M1–M3 未实施）
+> **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)
+> **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
+
+**Goal:** 建一个版本化的工业设备模型目录——厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影——向 rs-iot 等消费方输出确定性的编译产物。
+
+**非目标:** 设备资产管理（EAM）、采集运行时、历史存储、报警判定、条码 / 序列号管理、完整 OPC UA DI / Companion 实现。
+
+---
+
+## 一、领域模型
+
+| 实体 | 回答什么 | 关键字段 | 唯一性 |
+|---|---|---|---|
+| Vendor 厂商 | 谁造的 | `vendor_id`、name、aliases、x_* | `vendor_id` 全局 |
+| Category 品类 | 哪类设备 | `category_id`、parent、name、semantic_tags | 树 + id |
+| DeviceModel 型号 | 什么型号 | `model_code`、`vendor_id`、`category_id`、`model_no`、identifiers、aliases、docs | `model_code` 全局；`(vendor_id, model_no)` 厂商内 |
+| ModelVersion 年款 / 批次 | 哪个稳定生产配置 | `model_code`、`revision`、status、published_at、tag_table、comm_profiles、compat | `(model_code, revision)` |
+| TagTemplate 点 | 有哪些点 | name、semantic、data_type、unit、rw、addr_template、x_* | 版本内唯一 |
+| CommProfile 通讯档案 | 怎么连 | protocol、transport、phys_layer、addressing、defaults、capabilities | `(version, profile_id)` |
+| BusinessProfile 业务子集 | 行业 / 项目要哪部分 | base_version、select、extend、x_* | `(version, profile_id)` |
+| Projection 消费投影 | 给谁、给什么 | name、version、source_profile、rules | `(name, version)` |
+| Document 资料 | 说明书 / 接线图 / 协议文档 | owner_type、owner_id、doc_type、version、lang、uri、checksum | `doc_id` |
+
+要点：
+
+- **点表挂在 ModelVersion 上**，不挂在型号上——同型号不同硬件 rev / 固件，寄存器表可能不同。
+- **语义点（semantic）在品类层定义、在点表层绑定**：品类给语义点目录（如 `meter.voltage_a`），点表把语义点映射到具体地址；上位应用绑语义点，换型号不改画面。
+- **通讯档案独立成实体**：同一型号可 Modbus TCP / RTU / OPC UA 多面；型号默认参数与现场实例参数分层。
+
+## 二、版本与状态机
+
+```text
+draft ──publish──> published ──retire──> retired
+```
+
+- 发布后**不可变**：要改就发新 revision。
+- `revision` 在型号内单调递增、永不复用；平台版本号（semver）与 revision 的映射由平台维护。
+- 硬件 rev / 影响点表或通讯的固件变化 / 选件组合 → 新 revision；纯文档更正不升 revision。
+- 消费方 pin 具体版本；平台侧 `retire` 只是标记，删除由消费方按引用情况决定。
+
+## 三、投影与编译
+
+```text
+基础模型（厂商全量：点表 + 通讯 + 资料 + 业务扩展）
+   └─ BusinessProfile（行业 / 项目扩展：只裁剪和附加，不改写基础语义）
+        └─ Projection（消费投影：rs-iot-edge / hmi / billing …）
+```
+
+- 投影由平台**命名并版本化**；消费方只声明订阅哪个。
+- 投影规则：只含采集所需——有 `addr` 的 tag（或显式软 tag）、`data_type/rw/props/params/semantic`、通讯默认参数；**不含**文档、业务扩展、条码规则、品类树。
+- 编译必须确定性：规范化 JSON（键序稳定）后序列化，同输入同输出。
+
+## 四、同步契约（权威源）
+
+### 4.1 bundle
+
+```json
+{
+  "projection": "rs-iot-edge@3",
+  "models": [
+    {
+      "model_id": "acme-dtz341@3",
+      "vendor": "ACME", "model_no": "DTZ341", "category": "电表",
+      "params": ["base"],
+      "tags": [
+        { "name": "ua", "data_type": "f32", "addr": "holding:{base}:f32",
+          "rw": "r", "semantic": "meter.voltage_a" }
+      ],
+      "provenance": {
+        "source": "platform", "source_id": "acme-dtz341", "source_version": "1.4.0",
+        "source_revision": 3, "projection": "rs-iot-edge@3",
+        "synced_at": 1734835200, "content_hash": "sha256:…"
+      }
+    }
+  ]
+}
+```
+
+### 4.2 平台义务
+
+1. **版本单调**：同一 `source_id` 的 `revision` 只增不减、永不复用。
+2. **发布后不可变**：同一 `revision` 的模型 JSON 逐字节稳定；消费方以 `content_hash` 复核，冲突即拒绝。
+3. **投影裁剪**：按 §三规则，不下发文档 / 业务扩展 / 条码规则 / 品类树。
+4. **`model_id` 形态**：`<model_code>@<revision>`；`model_code` 必须 slug 化（不能含 `.`，因消费方 `valid_id` 禁 `.`）。
+
+### 4.3 错误码语义（消费方实现，本仓定义）
+
+| 码 | 含义 |
+|---|---|
+| `immutability_violation` | 同 revision 内容与已存不一致（409） |
+| `local_collision` | 目标 id 已被消费方本地记录占用，需显式 adopt（409） |
+| `platform_managed` | 消费方试图直接改 / 删平台托管记录（409） |
+
+## 五、检索（定位模型）
+
+- 入口：任意候选键（`model_code` / 厂商型号 / 标准码 / 别名）或自由文本。
+- 结果三态：**唯一命中 / 多候选 / 未命中**。多候选必须人工确认，不做静默猜测。
+- 别名与 OEM 等价是检索的一等公民。
+
+## 六、存储选型（待裁决）
+
+| 候选 | 适用 | 代价 |
+|---|---|---|
+| SQLite + sqlx | 单机目录、易备份、万级模型足够 | 多用户并发写弱 |
+| Postgres | 多站点 / 多用户 / 后续 SaaS | 运维成本 |
+| lux | 与 rs-iot 同栈 | KV 模型不适合关系型目录查询 |
+
+**建议**：M1–M2 用 SQLite + sqlx（零运维、单文件备份）；出现多站点并发写需求时再评估 Postgres。**未裁决**，M1 开工前定。
+
+## 七、API 面（草案，M1 起落地）
+
+| 方法 | 路径 | 语义 |
+|---|---|---|
+| GET | `/api/v1/models?vendor=&category=&q=` | 型号检索（多候选键） |
+| POST | `/api/v1/models` | 建型号 |
+| GET | `/api/v1/models/{model_code}` | 型号详情（含版本列表） |
+| POST | `/api/v1/models/{model_code}/versions` | 建 draft 版本 |
+| POST | `/api/v1/models/{model_code}/versions/{revision}/publish` | 发布（不可变起点） |
+| POST | `/api/v1/models/{model_code}/versions/{revision}/retire` | 标记退役 |
+| GET | `/api/v1/projections` | 投影清单 |
+| POST | `/api/v1/sync/bundle` | 按投影 + 型号集编译 bundle |
+| GET | `/api/v1/search?q=` | 多候选键解析（三态结果） |
+
+## 八、分期
+
+| 期 | 内容 | 验收 |
+|---|---|---|
+| M0 | 仓库骨架、工程门禁、文档体系、领域类型占位 | `just check` 全绿 |
+| M1 | 型号库 CRUD + 多候选键检索（Vendor / Category / DeviceModel / Version draft） | 单测 + API e2e |
+| M2 | 版本发布 / 退役 + 投影编译 + bundle 导出 | golden：模型版本 + 投影版本 → 逐字节确定产物 |
+| M3 | 与 rs-iot 联调（apply / adopt / detach / retire / status 全链路 + 错误矩阵） | 跨仓联调记录 |
+
+## 九、风险
+
+| # | 风险 | 缓解 |
+|---|---|---|
+| R1 | 厂商型号命名混乱、一型号多固件 | 版本挂 ModelVersion；候选键 + 别名 + OEM 等价 |
+| R2 | 点表 / 资料的版权与来源合规 | 资料只存外链与校验和；入库前确认授权 |
+| R3 | 版本粒度争议 | 治理约定（D3）+ 评审；不自动判断 |
+| R4 | 投影契约变更需两边同改 | 契约权威源在本仓 §四；变更走 ADR |
+| R5 | 存储选型未定 | M1 开工前裁决（§六） |
+

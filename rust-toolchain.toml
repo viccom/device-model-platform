@@ -1,0 +1,7 @@
+[toolchain]
+# 钉具体版本，不用 "stable"：runner 的 stable 永远比开发机新，clippy 判定集不同
+# 会出现「本地全绿、CI 红」。升级流程：改本行，先本地 `just check`，再以 CI 为准。
+# 优先级（沿用 rs-iot 实测结论）：本文件压过 rustup default。
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+

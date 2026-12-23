@@ -1,0 +1,30 @@
+# device-model-platform 文档索引
+
+> 本文件是 `docs/` 的唯一索引。新增/移动/改名/归档文档必须同步更新本表（规范见 [conventions/documentation.md](conventions/documentation.md)）。
+>
+> 状态标记：**已实施** = implemented；**部分实施** = partially-implemented；**待实施** = accepted；**讨论中** = draft。单篇文档的实施详情（commit/代码/测试/遗留）以其头部块为准。
+
+## 主题链路视图（决策 → 设计 → 代码 → 测试）
+
+| 主题 | 决策（why） | 设计（build） | 代码 | 测试 |
+|---|---|---|---|---|
+| 设备模型目录与同步契约 | [平台范围/身份/版本](decisions/2026-12-22-platform-scope-identity-versioning.md)（**待实施**） | [架构与路线 M0–M3](designs/2026-12-22-platform-architecture.md)（**待实施**） | `src/lib.rs`、`src/main.rs`（M0 骨架）；M1 起计划新增 `src/domain/`、`src/store/`、`src/api/`（拟建） | 计划新增 `tests/`（拟建） |
+
+## conventions/ — 规范约束（必须遵守）
+
+| 文档 | 说明 | 状态 |
+|---|---|---|
+| [documentation.md](conventions/documentation.md) | 文档管理规范：沿用 rs-iot 六域/命名/状态块/索引纪律 + 本仓差异与校验项 | 有效 |
+
+## decisions/ — 决策记录（为什么选 X，ADR）
+
+| 文档 | 说明 | 状态 |
+|---|---|---|
+| [2026-12-22-platform-scope-identity-versioning.md](decisions/2026-12-22-platform-scope-identity-versioning.md) | 平台定位（型号库非资产库）、身份（`model_code` + 候选键 + OEM 等价，条码不进平台）、版本（发布不可变 + revision 单调 + 硬件 rev 触发）、投影（命名投影 + 确定性编译）、同步契约（权威源）、与 rs-iot 的边界 | **待实施** |
+
+## designs/ — 设计定稿（怎么做，日期命名）
+
+| 文档 | 说明 | 状态 |
+|---|---|---|
+| [2026-12-22-platform-architecture.md](designs/2026-12-22-platform-architecture.md) | 架构与路线：领域模型（Vendor/Category/DeviceModel/ModelVersion/TagTemplate/CommProfile/BusinessProfile/Projection/Document）、版本状态机、投影编译、同步契约（bundle/apply/错误码）、多候选键检索、存储选型（待裁决）、API 草案、M0–M3 分期与风险 | **待实施** |
+
