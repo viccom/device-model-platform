@@ -177,6 +177,22 @@ async fn user_cannot_disable_self() {
 }
 
 #[tokio::test]
+async fn user_cannot_change_own_role() {
+    let app = TestApp::new().await;
+    let admin = create_user(&app, "admin2", "admin").await;
+
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/api/v1/users/admin2",
+            Some(json!({"role": "viewer"})),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {body}");
+}
+
+#[tokio::test]
 async fn audit_records_authenticated_user_id() {
     let app = TestApp::new().await;
     let editor = create_user(&app, "editor1", "editor").await;

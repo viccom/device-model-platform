@@ -75,6 +75,12 @@ async fn patch_one(
         user.display_name = display_name;
     }
     if let Some(role) = payload.role {
+        if user.user_id == authed.user_id {
+            return Err(AppError::validation(
+                "role",
+                "cannot change the current user's role",
+            ));
+        }
         user.role = role;
     }
     if let Some(disabled) = payload.disabled {
