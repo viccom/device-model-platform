@@ -10,6 +10,8 @@ url = "sqlite:data/platform.db"
 max_connections = 4
 
 [auth]
+# bootstrap admin token（兼容旧部署与 dmp-sync/CI）；生产由环境变量 DMP_TOKEN 覆盖。
+# 其它用户 token 由 admin 通过 /api/v1/users 创建，明文只返回一次。
 token = "change-me"
 
 [log]

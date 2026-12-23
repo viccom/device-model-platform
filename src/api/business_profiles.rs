@@ -1,14 +1,15 @@
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 
+use crate::api::auth::AuthedUser;
 use crate::api::dto::{
     BusinessProfileListQuery, CreateBusinessProfileRequest, PatchBusinessProfileRequest,
 };
 use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
-use crate::api::{ApiJson, ApiQuery, AppState, ACTOR};
+use crate::api::{ApiJson, ApiQuery, AppState};
 use crate::domain::{now_secs, BusinessProfileStatus};
 use crate::error::AppError;
 use crate::store::{business_profile as store, version};
@@ -51,12 +52,13 @@ async fn list(
 async fn create(
     State(state): State<AppState>,
     Path(model_code): Path<String>,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<CreateBusinessProfileRequest>,
 ) -> Result<Response, AppError> {
     ensure_model(&state, &model_code).await?;
     let profile = payload.into_profile(&model_code, now_secs());
     profile.validate()?;
-    store::create(&state.db, &profile, ACTOR).await?;
+    store::create(&state.db, &profile, &authed.user_id).await?;
     with_etag(StatusCode::CREATED, profile, 1)
 }
 
@@ -75,6 +77,7 @@ async fn patch_one(
     State(state): State<AppState>,
     Path((model_code, profile_id)): Path<(String, String)>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<PatchBusinessProfileRequest>,
 ) -> Result<Response, AppError> {
     let (mut profile, current_version) = store::get_versioned(&state.db, &model_code, &profile_id)
@@ -90,7 +93,7 @@ async fn patch_one(
     payload.apply_to(&mut profile);
     profile.updated_at = now_secs();
     profile.validate()?;
-    let new_version = store::update_draft(&state.db, &profile, current_version, ACTOR)
+    let new_version = store::update_draft(&state.db, &profile, current_version, &authed.user_id)
         .await?
         .ok_or(AppError::PreconditionFailed)?;
     profile.edit_version = new_version;
@@ -100,9 +103,10 @@ async fn patch_one(
 async fn publish(
     State(state): State<AppState>,
     Path((model_code, profile_id)): Path<(String, String)>,
+    Extension(authed): Extension<AuthedUser>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     ensure_model(&state, &model_code).await?;
-    store::publish(&state.db, &model_code, &profile_id, ACTOR).await?;
+    store::publish(&state.db, &model_code, &profile_id, &authed.user_id).await?;
     Ok(Json(serde_json::json!({
         "model_code": model_code,
         "profile_id": profile_id,
@@ -121,6 +125,7 @@ async fn delete_one(
     State(state): State<AppState>,
     Path((model_code, profile_id)): Path<(String, String)>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (profile, current_version) = store::get_versioned(&state.db, &model_code, &profile_id)
         .await?
@@ -132,7 +137,14 @@ async fn delete_one(
     }
     let precondition = parse_if_match(&headers)?;
     check_if_match(&precondition, current_version)?;
-    store::delete_draft(&state.db, &model_code, &profile_id, current_version, ACTOR).await?;
+    store::delete_draft(
+        &state.db,
+        &model_code,
+        &profile_id,
+        current_version,
+        &authed.user_id,
+    )
+    .await?;
     Ok(Json(serde_json::json!({
         "model_code": model_code,
         "profile_id": profile_id,

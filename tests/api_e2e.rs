@@ -9,9 +9,31 @@ use device_model_platform::store::audit;
 async fn health_and_ready_are_public() {
     let app = TestApp::new().await;
 
-    let (health, health_body) = app.request(Method::GET, "/healthz", None, None).await;
-    assert_eq!(health, StatusCode::OK);
-    assert_eq!(health_body["status"], "ok");
+    let health = app
+        .request_full(Method::GET, "/healthz", None, None, None)
+        .await;
+    assert_eq!(health.status, StatusCode::OK);
+    assert_eq!(health.body["status"], "ok");
+    let first_request_id = health
+        .headers
+        .get("x-request-id")
+        .expect("x-request-id")
+        .to_str()
+        .expect("request id string")
+        .to_string();
+    assert!(!first_request_id.is_empty());
+
+    let second = app
+        .request_full(Method::GET, "/healthz", None, None, None)
+        .await;
+    let second_request_id = second
+        .headers
+        .get("x-request-id")
+        .expect("x-request-id")
+        .to_str()
+        .expect("request id string")
+        .to_string();
+    assert_ne!(first_request_id, second_request_id);
 
     let (ready, ready_body) = app.request(Method::GET, "/readyz", None, None).await;
     assert_eq!(ready, StatusCode::OK);

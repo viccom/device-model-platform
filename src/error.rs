@@ -28,6 +28,8 @@ pub enum AppError {
     Immutable(String),
     #[error("unauthorized")]
     Unauthorized,
+    #[error("forbidden")]
+    Forbidden,
     #[error("precondition failed")]
     PreconditionFailed,
     #[error("database error: {0}")]
@@ -97,6 +99,12 @@ impl IntoResponse for AppError {
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
                 "missing or invalid token".to_string(),
+                Vec::new(),
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "insufficient role".to_string(),
                 Vec::new(),
             ),
             Self::PreconditionFailed => (

@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::domain::{
     BusinessField, BusinessProfile, BusinessProfileStatus, Category, Compat, DeviceModel, Document,
     DocumentOwnerType, DocumentType, Extensions, ModelIdentifier, ModelStatus, Projection,
-    ProjectionRules, SemanticTag, Vendor, VersionContent,
+    ProjectionRules, Role, SemanticTag, User, Vendor, VersionContent,
 };
 
 #[derive(Debug, Deserialize)]
@@ -571,4 +571,70 @@ pub struct DocumentListQuery {
     pub doc_type: Option<DocumentType>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditListQuery {
+    pub entity_type: Option<String>,
+    pub entity_id: Option<String>,
+    pub action: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateUserRequest {
+    pub user_id: String,
+    pub display_name: String,
+    pub role: Role,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UserResponse {
+    pub user_id: String,
+    pub display_name: String,
+    pub role: Role,
+    pub disabled: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl From<&User> for UserResponse {
+    fn from(user: &User) -> Self {
+        Self {
+            user_id: user.user_id.clone(),
+            display_name: user.display_name.clone(),
+            role: user.role,
+            disabled: user.disabled,
+            created_at: user.created_at,
+            updated_at: user.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateUserResponse {
+    #[serde(flatten)]
+    pub user: UserResponse,
+    /// 明文 Token 只在本次响应返回一次，服务端仅保存 sha256。
+    pub token: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchUserRequest {
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub role: Option<Role>,
+    #[serde(default)]
+    pub disabled: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RotateTokenResponse {
+    pub user_id: String,
+    /// 明文 Token 只在本次响应返回一次。
+    pub token: String,
 }

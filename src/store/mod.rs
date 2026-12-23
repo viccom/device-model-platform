@@ -6,6 +6,7 @@ pub mod document;
 pub mod model;
 pub mod projection;
 pub mod search;
+pub mod user;
 pub mod vendor;
 pub mod version;
 

@@ -1,5 +1,6 @@
 //! HTTP API：路由、鉴权、DTO 与健康检查。
 
+mod audit;
 mod auth;
 mod business_profiles;
 mod categories;
@@ -8,8 +9,10 @@ mod dto;
 mod models;
 mod precondition;
 mod projections;
+mod request_id;
 mod search;
 mod sync;
+mod users;
 mod vendors;
 mod versions;
 
@@ -23,7 +26,7 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use tower_http::limit::RequestBodyLimitLayer;
-use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tower_http::trace::{DefaultOnResponse, MakeSpan, TraceLayer};
 use tracing::Level;
 
 use crate::config::AppConfig;
@@ -48,6 +51,7 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .merge(vendors::router())
+        .merge(audit::router())
         .merge(categories::router())
         .merge(models::router())
         .merge(versions::router())
@@ -55,6 +59,7 @@ pub fn router(state: AppState) -> Router {
         .merge(projections::router())
         .merge(documents::router())
         .merge(sync::router())
+        .merge(users::router())
         .merge(search::router())
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -68,10 +73,30 @@ pub fn router(state: AppState) -> Router {
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(
             TraceLayer::new_for_http()
-                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .make_span_with(RequestSpan)
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
+        .layer(axum::middleware::from_fn(request_id::middleware))
         .with_state(state)
+}
+
+#[derive(Clone, Copy)]
+struct RequestSpan;
+
+impl<B> MakeSpan<B> for RequestSpan {
+    fn make_span(&mut self, request: &AxumRequest<B>) -> tracing::Span {
+        let request_id = request
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("-");
+        tracing::info_span!(
+            "http.request",
+            method = %request.method(),
+            uri = %request.uri(),
+            request_id
+        )
+    }
 }
 
 async fn healthz() -> Json<serde_json::Value> {
@@ -133,8 +158,6 @@ where
         Ok(Self(value))
     }
 }
-
-pub(crate) const ACTOR: &str = "api-token";
 
 pub(crate) fn page(
     limit: Option<i64>,

@@ -1,29 +1,107 @@
 use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
+use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
+use sha2::{Digest, Sha256};
 
 use crate::api::AppState;
+use crate::domain::Role;
 use crate::error::AppError;
+use crate::store;
+
+/// 已认证的调用方；由鉴权中间件注入 request extensions。
+#[derive(Debug, Clone)]
+pub struct AuthedUser {
+    pub user_id: String,
+    pub role: Role,
+}
+
+pub const BOOTSTRAP_USER_ID: &str = "bootstrap";
 
 pub async fn require_auth(
     State(state): State<AppState>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    let authorized = request
+    let token = request
         .headers()
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(parse_bearer)
-        .is_some_and(|token| {
-            constant_time_eq(token.as_bytes(), state.config.auth.token.as_bytes())
-        });
+        .ok_or(AppError::Unauthorized)?;
 
-    if !authorized {
-        return Err(AppError::Unauthorized);
-    }
+    let authed = authenticate(&state, token).await?;
+    authorize(&authed, request.method(), request.uri().path())?;
+    request.extensions_mut().insert(authed);
     Ok(next.run(request).await)
+}
+
+async fn authenticate(state: &AppState, token: &str) -> Result<AuthedUser, AppError> {
+    if constant_time_eq(token.as_bytes(), state.config.auth.token.as_bytes()) {
+        return Ok(AuthedUser {
+            user_id: BOOTSTRAP_USER_ID.to_string(),
+            role: Role::Admin,
+        });
+    }
+    let user = store::user::find_by_token_hash(&state.db, &token_hash(token))
+        .await?
+        .filter(|user| !user.disabled)
+        .ok_or(AppError::Unauthorized)?;
+    Ok(AuthedUser {
+        user_id: user.user_id,
+        role: user.role,
+    })
+}
+
+fn authorize(user: &AuthedUser, method: &Method, path: &str) -> Result<(), AppError> {
+    if user.role.allows(required_role(method, path)) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden)
+    }
+}
+
+fn required_role(method: &Method, path: &str) -> Role {
+    if path == "/users"
+        || path.starts_with("/users/")
+        || path == "/api/v1/users"
+        || path.starts_with("/api/v1/users/")
+        || path == "/audit"
+        || path.starts_with("/audit/")
+        || path == "/api/v1/audit"
+        || path.starts_with("/api/v1/audit/")
+    {
+        Role::Admin
+    } else if method == Method::GET || method == Method::HEAD {
+        Role::Viewer
+    } else if path.ends_with("/publish") || path.ends_with("/retire") {
+        Role::Admin
+    } else {
+        Role::Editor
+    }
+}
+
+/// 生成一次性 API Token（`dmp_` + 32 字节随机数 hex）。
+pub fn generate_token() -> Result<String, AppError> {
+    let mut bytes = [0_u8; 32];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|error| AppError::Internal(format!("generate token: {error}")))?;
+    Ok(format!("dmp_{}", hex(&bytes)))
+}
+
+/// 只存 sha256，明文不落库。
+pub fn token_hash(token: &str) -> String {
+    let digest = Sha256::digest(token.as_bytes());
+    format!("sha256:{}", hex(&digest))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push_str(&format!("{byte:02x}"));
+    }
+    output
 }
 
 fn parse_bearer(value: &str) -> Option<&str> {
@@ -65,5 +143,23 @@ mod tests {
         assert!(constant_time_eq(b"secret", b"secret"));
         assert!(!constant_time_eq(b"secret", b"secreT"));
         assert!(!constant_time_eq(b"secret", b"secret "));
+    }
+
+    #[test]
+    fn required_role_matrix() {
+        assert_eq!(required_role(&Method::GET, "/api/v1/vendors"), Role::Viewer);
+        assert_eq!(
+            required_role(&Method::POST, "/api/v1/vendors"),
+            Role::Editor
+        );
+        assert_eq!(
+            required_role(&Method::POST, "/api/v1/models/m/versions/1/publish"),
+            Role::Admin
+        );
+        assert_eq!(
+            required_role(&Method::POST, "/api/v1/models/m/versions/1/retire"),
+            Role::Admin
+        );
+        assert_eq!(required_role(&Method::GET, "/api/v1/users"), Role::Admin);
     }
 }

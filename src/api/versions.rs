@@ -1,12 +1,13 @@
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 
+use crate::api::auth::AuthedUser;
 use crate::api::dto::{CreateVersionRequest, PatchVersionRequest, VersionListQuery};
 use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
-use crate::api::{ApiJson, ApiQuery, AppState, ACTOR};
+use crate::api::{ApiJson, ApiQuery, AppState};
 use crate::domain::{now_secs, ModelVersion, ModelVersionStatus};
 use crate::error::AppError;
 use crate::store::version as store;
@@ -48,6 +49,7 @@ async fn list(
 async fn create(
     State(state): State<AppState>,
     Path(model_code): Path<String>,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<CreateVersionRequest>,
 ) -> Result<Response, AppError> {
     if !store::model_exists(&state.db, &model_code).await? {
@@ -86,7 +88,7 @@ async fn create(
     };
     version.validate_draft()?;
     version.revision = 1;
-    let version = store::create_next_draft(&state.db, version, ACTOR).await?;
+    let version = store::create_next_draft(&state.db, version, &authed.user_id).await?;
     with_etag(StatusCode::CREATED, version, 1)
 }
 
@@ -104,6 +106,7 @@ async fn patch_one(
     State(state): State<AppState>,
     Path((model_code, revision)): Path<(String, u64)>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<PatchVersionRequest>,
 ) -> Result<Response, AppError> {
     let (mut version, current_version) = store::get(&state.db, &model_code, revision)
@@ -120,7 +123,7 @@ async fn patch_one(
     payload.apply_to(&mut version);
     version.updated_at = now_secs();
     version.validate_draft()?;
-    let new_version = store::update_draft(&state.db, &version, current_version, ACTOR)
+    let new_version = store::update_draft(&state.db, &version, current_version, &authed.user_id)
         .await?
         .ok_or(AppError::PreconditionFailed)?;
     version.edit_version = new_version;
@@ -130,8 +133,9 @@ async fn patch_one(
 async fn publish(
     State(state): State<AppState>,
     Path((model_code, revision)): Path<(String, u64)>,
+    Extension(authed): Extension<AuthedUser>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let hash = store::publish(&state.db, &model_code, revision, ACTOR).await?;
+    let hash = store::publish(&state.db, &model_code, revision, &authed.user_id).await?;
     Ok(Json(serde_json::json!({
         "model_code": model_code,
         "revision": revision,
@@ -143,8 +147,9 @@ async fn publish(
 async fn retire(
     State(state): State<AppState>,
     Path((model_code, revision)): Path<(String, u64)>,
+    Extension(authed): Extension<AuthedUser>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    store::retire(&state.db, &model_code, revision, ACTOR).await?;
+    store::retire(&state.db, &model_code, revision, &authed.user_id).await?;
     Ok(Json(serde_json::json!({
         "model_code": model_code,
         "revision": revision,
@@ -156,6 +161,7 @@ async fn delete_one(
     State(state): State<AppState>,
     Path((model_code, revision)): Path<(String, u64)>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (version, current_version) = store::get(&state.db, &model_code, revision)
         .await?
@@ -173,7 +179,7 @@ async fn delete_one(
         &model_code,
         revision,
         version.edit_version,
-        ACTOR,
+        &authed.user_id,
     )
     .await?;
     Ok(Json(serde_json::json!({

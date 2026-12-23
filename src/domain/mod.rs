@@ -6,6 +6,7 @@ pub mod document;
 pub mod model;
 pub mod projection;
 pub mod search;
+pub mod user;
 pub mod validate;
 pub mod vendor;
 pub mod version;
@@ -25,6 +26,7 @@ pub use projection::{
     CommSelection, Projection, ProjectionInclude, ProjectionRules, ProjectionStatus, TagSelection,
 };
 pub use search::{MatchedOn, SearchCandidate, SearchResponse, SearchStatus};
+pub use user::{Role, User};
 pub use validate::{compact_key, like_contains, normalize_key, now_secs, Extensions};
 pub use vendor::Vendor;
 pub use version::{

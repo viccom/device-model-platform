@@ -1,11 +1,11 @@
 # 设备模型平台架构设计 v1.1
 
-> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片与 `dmp-sync` CLI 已落地；RBAC/UI 与真实部署验收待实施）
+> **状态**：partially-implemented（M1–M2 已落地；M3 第一切片、`dmp-sync` CLI、RBAC、request_id 与审计查询已落地；OIDC/UI 与真实部署验收待实施）
 > **日期**：2026-12-23
 > **实施**：2026-12-23 完成 M1–M2：目录 CRUD、候选键检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content 快照与 sha256、Projection 编译、bundle 端点、Modbus/OPC UA 地址校验器；M3 第一切片完成 BusinessProfile/Document CRUD、发布冻结与投影可选应用；同日完成 `dmp-sync`（workspace 独立 crate：bundle 拉取、schema/hash 预校验、原样 apply、重试与 JSON 摘要）；SQLite 自动化门禁全绿，PostgreSQL 冒烟测试已提供但因本机未配置 PG 尚未实跑
 > **代码**：`src/config.rs`、`src/error.rs`、`src/domain/`、`src/store/`、`src/projection/`、`src/api/`、`src/main.rs`、`crates/dmp-sync/src/lib.rs`、`crates/dmp-sync/src/main.rs`
 > **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`（版本生命周期/发布校验/投影 golden/规则筛选/退役过滤）、`tests/m3_profiles_documents.rs`（业务子集/资料/投影开关）、`tests/sync_cli_contract.rs`（双实现 hash 锁定）、`crates/dmp-sync/tests/sync_e2e.rs`（同步器全链路/失败/重试）、`tests/pg_smoke.rs`（`DMP_TEST_PG_URL` 门控）
-> **遗留**：RBAC/OIDC、管理 UI、真实部署人工联调与现场验收
+> **遗留**：OIDC/密码登录、管理 UI、真实部署人工联调与现场验收
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)（D1–D6）、[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)（M3 第一切片）
 > **总览与契约**：[2026-12-22-platform-architecture.md](2026-12-22-platform-architecture.md)（同步契约 §四 的权威源）
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -664,6 +664,7 @@ format = "text"                    # text | json
 |---|---|---|
 | `validation_failed` | 400 | 字段/不变量/模板校验失败 |
 | `unauthorized` | 401 | Token 缺失或错误 |
+| `forbidden` | 403 | 已认证但角色权限不足 |
 | `not_found` | 404 | 资源不存在 |
 | `conflict` | 409 | 唯一性冲突 / 并发冲突 |
 | `immutable` | 409 | 试图修改已发布/已退役版本 |
@@ -672,9 +673,10 @@ format = "text"                    # text | json
 
 ### 9.6 可观测性
 
-- `tracing` 结构化日志：`request_id`、method、path、status、latency_ms。
+- `tracing` 结构化日志：`request_id`、method、path、status、latency_ms；`x-request-id` 响应头回传。
 - `GET /healthz`（进程存活）、`GET /readyz`（DB 可连 + migration 已应用）。
-- 审计表 `audit_log` 记录所有写操作（**V1 只写，尚无查询 API**）；M3 视需要加 `/metrics` 与审计查询面。
+- 审计：`audit_log` 记录所有写操作；`GET /api/v1/audit`（admin）可按 `entity_type`/`entity_id`/`action` 过滤查询。
+- `/metrics` 仍为 M3 可选项，未实现。
 
 ### 9.7 测试工具
 
@@ -709,7 +711,7 @@ format = "text"                    # text | json
 - 前缀 `/api/v1`，JSON；错误见 §9.5。
 - 元数据写操作返回资源与 `ETag: "<edit_version>"`；PATCH 必须携带匹配的 `If-Match`（支持 `*` 与多值），不匹配返回 412；草稿版本另有自己的 `edit_version`。
 - 分页 `limit`（默认 50，最大 200）/ `offset`。
-- V1 认证：`Authorization: Bearer <token>`。
+- V1 认证：`Authorization: Bearer <token>`；角色见 [RBAC V1](../decisions/2026-12-23-rbac-v1.md)。`[auth].token` 为 bootstrap admin，其它用户 token 由 admin 创建/轮换。
 
 | 方法 | 路径 | 语义 |
 |---|---|---|
@@ -732,6 +734,10 @@ format = "text"                    # text | json
 | POST | `/api/v1/models/{model_code}/business-profiles/{profile_id}/publish` | 发布业务子集（发布后冻结） |
 | GET/POST | `/api/v1/documents` | 资料清单 / 登记外链 |
 | GET/PATCH/DELETE | `/api/v1/documents/{doc_id}` | 资料详情 / 修改 / 删除（`If-Match`） |
+| GET/POST | `/api/v1/users` | 用户列表 / 新建用户（admin；创建返回一次性 token） |
+| PATCH | `/api/v1/users/{user_id}` | 改显示名 / 角色 / 禁用（admin；不能禁用自己） |
+| POST | `/api/v1/users/{user_id}/token` | 轮换 API Token（admin） |
+| GET | `/api/v1/audit?entity_type=&entity_id=&action=` | 审计查询（admin，倒序分页） |
 | GET | `/api/v1/sync/bundle?projection=&models=&vendor=&include_retired=` | 编译 bundle |
 | GET | `/api/v1/search?q=` | 多候选键检索（三态） |
 | GET | `/healthz` / `/readyz` | 存活 / 就绪 |
@@ -767,13 +773,13 @@ src/
   error.rs           统一错误类型（thiserror）+ API 错误映射
   domain/            纯领域：实体、校验、检索结果类型（无 I/O）
     mod.rs addr_validator.rs business_profile.rs canonical.rs category.rs
-    document.rs model.rs projection.rs search.rs validate.rs vendor.rs version.rs
+    document.rs model.rs projection.rs search.rs user.rs validate.rs vendor.rs version.rs
   store/             仓储 + 迁移（SQLite / PostgreSQL 双后端）
     mod.rs db.rs audit.rs business_profile.rs category.rs document.rs
-    model.rs projection.rs search.rs vendor.rs version.rs
+    model.rs projection.rs search.rs user.rs vendor.rs version.rs
   api/               axum 路由、DTO、鉴权、健康检查
     mod.rs auth.rs precondition.rs dto.rs vendors.rs categories.rs models.rs
-    versions.rs projections.rs business_profiles.rs documents.rs search.rs sync.rs
+    versions.rs projections.rs business_profiles.rs documents.rs search.rs sync.rs users.rs
   projection/        投影求值与 bundle 编译（canonical/hash 定义在 domain）
     mod.rs
 migrations/
@@ -812,7 +818,9 @@ migrations/
 | M2（已完成） | ModelVersion 生命周期（draft/publish/retire）、content 快照与 hash、Projection 编译、bundle 端点、协议地址校验器（modbus/opcua） | golden 字节一致；并发发布唯一约束验证；PG 可选测试可跑 |
 | M3（第一切片已完成） | BusinessProfile、Document、投影可选应用 | 业务子集/资料 API 与投影开关测试全绿 |
 | M3（同步器已完成） | `dmp-sync` CLI：拉取/校验/重试/apply + 契约级跨仓联调 | schema/hash 失败不触达 rs-iot；幂等与 4xx/5xx 矩阵测试全绿；真实部署人工验收待做 |
-| M3（待实施） | 真实部署联调、用户/RBAC（或 OIDC）、可选管理 UI | 现场跨仓联调记录；权限矩阵 |
+| M3（RBAC 已完成） | 三角色权限矩阵、`users` 表、一次性 API Token、审计身份 | 权限矩阵 / 用户生命周期测试全绿 |
+| M3（可观测性已完成） | `request_id` 中间件与审计查询面 | `x-request-id` 响应头/trace 字段、审计过滤测试全绿；`/metrics` 待定 |
+| M3（待实施） | 真实部署联调、OIDC/密码登录、可选管理 UI | 现场跨仓联调记录；UI 登录 |
 
 ## 17. 风险与待决
 

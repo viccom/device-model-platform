@@ -1,16 +1,17 @@
 use std::collections::BTreeMap;
 
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 
+use crate::api::auth::AuthedUser;
 use crate::api::dto::{
     CategoryNode, CategoryTreeResponse, CreateCategoryRequest, PatchCategoryRequest,
 };
 use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
-use crate::api::{ApiJson, AppState, ACTOR};
+use crate::api::{ApiJson, AppState};
 use crate::domain::{now_secs, Category};
 use crate::error::AppError;
 use crate::store::category as store;
@@ -30,11 +31,12 @@ async fn list(State(state): State<AppState>) -> Result<Json<CategoryTreeResponse
 
 async fn create(
     State(state): State<AppState>,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<CreateCategoryRequest>,
 ) -> Result<Response, AppError> {
     let category = payload.into_category(now_secs());
     category.validate()?;
-    store::create(&state.db, &category, ACTOR).await?;
+    store::create(&state.db, &category, &authed.user_id).await?;
     with_etag(StatusCode::CREATED, category, 1)
 }
 
@@ -52,6 +54,7 @@ async fn patch_one(
     State(state): State<AppState>,
     Path(category_id): Path<String>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<PatchCategoryRequest>,
 ) -> Result<Response, AppError> {
     let (mut category, current_version) = store::get_versioned(&state.db, &category_id)
@@ -62,7 +65,7 @@ async fn patch_one(
     payload.apply_to(&mut category);
     category.updated_at = now_secs();
     category.validate()?;
-    let new_version = store::update(&state.db, &category, current_version, ACTOR)
+    let new_version = store::update(&state.db, &category, current_version, &authed.user_id)
         .await?
         .ok_or(AppError::PreconditionFailed)?;
     with_etag(StatusCode::OK, category, new_version)

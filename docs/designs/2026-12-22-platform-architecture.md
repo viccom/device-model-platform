@@ -1,11 +1,11 @@
 # 设备模型平台架构与路线（M0–M3）
 
-> **状态**：partially-implemented（M0–M2 已落地；M3 第一切片与 `dmp-sync` CLI 已落地；RBAC/UI 与真实部署验收待实施）
+> **状态**：partially-implemented（M0–M2 已落地；M3 第一切片、`dmp-sync` CLI 与 RBAC 已落地；OIDC/UI 与真实部署验收待实施）
 > **日期**：2026-12-22
 > **实施**：M0 仓库骨架与门禁；2026-12-23 完成 M1 目录/检索、M2 版本生命周期/投影 bundle、M3 第一切片 BusinessProfile/Document 与 `dmp-sync` 同步器 CLI
 > **代码**：`src/lib.rs`、`src/main.rs`、`src/config.rs`、`src/domain/`、`src/store/`、`src/api/`、`crates/dmp-sync/src/lib.rs`、`crates/dmp-sync/src/main.rs`
 > **测试**：`tests/api_e2e.rs`、`tests/m1_regressions.rs`、`tests/m2_versions.rs`、`tests/m3_profiles_documents.rs`、`tests/sync_cli_contract.rs`、`crates/dmp-sync/tests/sync_e2e.rs`、`tests/pg_smoke.rs`
-> **遗留**：RBAC/OIDC/UI 与真实部署人工验收
+> **遗留**：OIDC/UI 与真实部署人工验收
 > **决策**：[2026-12-22-platform-scope-identity-versioning.md](../decisions/2026-12-22-platform-scope-identity-versioning.md)
 > **决策**：[2026-12-23-business-profile-document-v1.md](../decisions/2026-12-23-business-profile-document-v1.md)
 > **消费方**：rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
@@ -170,7 +170,7 @@ envelope 另含 `schema`（当前为 `1`，同步器与消费方按此版本拒�
 | M0 | 仓库骨架、工程门禁、文档体系、领域类型占位 | `just check` 全绿 |
 | M1 | 型号库 CRUD + 多候选键检索（Vendor / Category / DeviceModel / Version draft） | 单测 + API e2e |
 | M2 | 版本发布 / 退役 + 投影编译 + bundle 导出 | golden：模型版本 + 投影版本 → 逐字节确定产物 |
-| M3 | 同步器 CLI 与 rs-iot 联调（apply / adopt / detach / retire / status 全链路 + 错误矩阵）、RBAC/UI | 同步器错误/重试矩阵与契约级跨仓测试全绿；真实部署联调、权限矩阵待做 |
+| M3 | 同步器 CLI 与 rs-iot 联调（apply / adopt / detach / retire / status 全链路 + 错误矩阵）、RBAC、UI | 同步器错误/重试矩阵、RBAC 权限矩阵与契约级跨仓测试全绿；真实部署联调、OIDC/UI 待做 |
 
 ## 九、风险
 

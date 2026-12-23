@@ -1,17 +1,18 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 
+use crate::api::auth::AuthedUser;
 use crate::api::dto::{
     CreateDocumentRequest, DocumentListQuery, ListResponse, PatchDocumentRequest,
 };
 use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
-use crate::api::{page, ApiJson, ApiQuery, AppState, ACTOR};
+use crate::api::{page, ApiJson, ApiQuery, AppState};
 use crate::domain::{now_secs, DocumentOwnerType};
 use crate::error::AppError;
 use crate::store::{document as store, model, vendor, version};
@@ -46,6 +47,7 @@ async fn list(
 
 async fn create(
     State(state): State<AppState>,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<CreateDocumentRequest>,
 ) -> Result<Response, AppError> {
     let now = now_secs();
@@ -56,7 +58,7 @@ async fn create(
     let document = payload.into_document(doc_id, now);
     document.validate()?;
     verify_owner(&state, document.owner_type, &document.owner_id).await?;
-    store::create(&state.db, &document, ACTOR).await?;
+    store::create(&state.db, &document, &authed.user_id).await?;
     with_etag(StatusCode::CREATED, document, 1)
 }
 
@@ -74,6 +76,7 @@ async fn patch_one(
     State(state): State<AppState>,
     Path(doc_id): Path<String>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<PatchDocumentRequest>,
 ) -> Result<Response, AppError> {
     let (mut document, current_version) = store::get_versioned(&state.db, &doc_id)
@@ -85,7 +88,7 @@ async fn patch_one(
     document.updated_at = now_secs();
     document.validate()?;
     verify_owner(&state, document.owner_type, &document.owner_id).await?;
-    let new_version = store::update(&state.db, &document, current_version, ACTOR)
+    let new_version = store::update(&state.db, &document, current_version, &authed.user_id)
         .await?
         .ok_or(AppError::PreconditionFailed)?;
     document.edit_version = new_version;
@@ -96,13 +99,14 @@ async fn delete_one(
     State(state): State<AppState>,
     Path(doc_id): Path<String>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (_, current_version) = store::get_versioned(&state.db, &doc_id)
         .await?
         .ok_or(AppError::NotFound)?;
     let precondition = parse_if_match(&headers)?;
     check_if_match(&precondition, current_version)?;
-    store::delete(&state.db, &doc_id, current_version, ACTOR).await?;
+    store::delete(&state.db, &doc_id, current_version, &authed.user_id).await?;
     Ok(Json(serde_json::json!({"doc_id": doc_id, "deleted": true})))
 }
 

@@ -1,12 +1,13 @@
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 
+use crate::api::auth::AuthedUser;
 use crate::api::dto::{CreateModelRequest, ListResponse, ModelListQuery, PatchModelRequest};
 use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
-use crate::api::{page, ApiJson, ApiQuery, AppState, ACTOR};
+use crate::api::{page, ApiJson, ApiQuery, AppState};
 use crate::domain::{now_secs, DeviceModel, ModelStatus};
 use crate::error::AppError;
 use crate::store::{category, model as store, vendor};
@@ -38,12 +39,13 @@ async fn list(
 
 async fn create(
     State(state): State<AppState>,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<CreateModelRequest>,
 ) -> Result<Response, AppError> {
     let model = payload.into_model(now_secs());
     model.validate()?;
     verify_references(&state, &model).await?;
-    store::create(&state.db, &model, ACTOR).await?;
+    store::create(&state.db, &model, &authed.user_id).await?;
     with_etag(StatusCode::CREATED, model, 1)
 }
 
@@ -61,6 +63,7 @@ async fn patch_one(
     State(state): State<AppState>,
     Path(model_code): Path<String>,
     headers: HeaderMap,
+    Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<PatchModelRequest>,
 ) -> Result<Response, AppError> {
     let (mut model, current_version) = store::get_versioned(&state.db, &model_code)
@@ -73,7 +76,7 @@ async fn patch_one(
     model.updated_at = now_secs();
     model.validate()?;
     verify_references(&state, &model).await?;
-    let new_version = store::update(&state.db, &model, current_version, ACTOR)
+    let new_version = store::update(&state.db, &model, current_version, &authed.user_id)
         .await?
         .ok_or(AppError::PreconditionFailed)?;
     with_etag(StatusCode::OK, model, new_version)

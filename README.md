@@ -3,7 +3,7 @@
 工业设备模型目录（Rust）：厂商 / 品类 / 型号 / 年款版本 / 点表 / 通讯档案 / 业务子集 / 消费投影。
 平台是**型号库**，不是设备资产库——一个模型描述一批档案基本相同的设备，设备个体归采集侧（rs-iot / 现场）。
 
-> 状态：M1–M2 已实施；M3 第一切片与同步器 CLI 已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、`dmp-sync` 拉取/校验/apply、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
+> 状态：M1–M2 已实施；M3 第一切片、同步器 CLI、RBAC 与 request_id/审计查询已实施（BusinessProfile/Document CRUD、业务子集/资料投影开关、`dmp-sync` 拉取/校验/apply、viewer/editor/admin 权限矩阵、`x-request-id` 与审计查询、SQLite 主测试面、PostgreSQL 可选门控）。路线见 [架构与路线 M0–M3](docs/designs/2026-12-22-platform-architecture.md)。
 
 ## 它解决什么
 
@@ -47,6 +47,8 @@ API 使用 Bearer Token；`/healthz`、`/readyz` 不鉴权。主要入口：
 - `GET/POST /api/v1/models/{model_code}/versions`、`GET/PATCH/DELETE /api/v1/models/{model_code}/versions/{revision}`、`POST .../publish`、`POST .../retire`
 - `GET/POST /api/v1/models/{model_code}/business-profiles`、`GET/PATCH/DELETE /api/v1/models/{model_code}/business-profiles/{profile_id}`、`POST .../publish`
 - `GET/POST /api/v1/documents`、`GET/PATCH/DELETE /api/v1/documents/{doc_id}`
+- `GET/POST /api/v1/users`、`PATCH /api/v1/users/{user_id}`、`POST /api/v1/users/{user_id}/token`（admin）
+- `GET /api/v1/audit?entity_type=&entity_id=&action=`（admin）
 - `GET/POST /api/v1/projections`、`GET/PATCH/DELETE /api/v1/projections/{name}/{version}`、`POST .../publish`
 - `GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3`
 - `GET /api/v1/search?q=...&vendor_id=...&category_id=...`
@@ -65,6 +67,7 @@ PostgreSQL 可选测试：`DMP_TEST_PG_URL=postgres://... just test-pg`（仅指
 
 - 平台是型号库的**主**；rs-iot 是消费方，只读消费投影产物，`devreg`（设备个体）永远在 rs-iot 本地。
 - 同步契约的**权威源在本仓**：[架构与路线](docs/designs/2026-12-22-platform-architecture.md) §四。
+- RBAC：viewer/editor/admin；`[auth].token` 是 bootstrap admin，其它用户 token 由 admin 创建并只显示一次，详见 [RBAC V1](docs/decisions/2026-12-23-rbac-v1.md)。
 - rs-iot 侧实现见 rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`。
 
 ## 非目标
