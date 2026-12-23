@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { apiErrorText } from '@/utils/errors'
 import { formatTime } from '@/utils/format'
+import { fetchPageWithBackoff } from '@/utils/pagination'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -19,6 +20,7 @@ const catalog = useCatalogStore()
 
 const models = ref<DeviceModel[]>([])
 const versionMap = ref<Record<string, ModelVersion[]>>({})
+const versionFailures = ref(0)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const limit = ref(50)
@@ -41,6 +43,7 @@ function latestPublished(code: string): ModelVersion | null {
 
 async function loadVersions(items: DeviceModel[], seq: number) {
   const next: Record<string, ModelVersion[]> = {}
+  let failed = 0
   let cursor = 0
   const workers = Array.from({ length: Math.min(6, items.length) }, async () => {
     while (cursor < items.length) {
@@ -51,32 +54,45 @@ async function loadVersions(items: DeviceModel[], seq: number) {
         next[model.model_code] = response.data.items
       } catch {
         next[model.model_code] = []
+        failed += 1
       }
     }
   })
   await Promise.all(workers)
-  if (seq === listSeq) versionMap.value = next
+  if (seq === listSeq) {
+    versionMap.value = next
+    versionFailures.value = failed
+  }
 }
 
 async function load() {
   const seq = ++listSeq
   loading.value = true
   error.value = null
+  versionFailures.value = 0
   versionMap.value = {}
   try {
-    const response = await api.models.list({
-      q: filters.q.trim() || undefined,
-      vendor_id: filters.vendor_id || undefined,
-      category_id: filters.category_id || undefined,
-      status: filters.status === 'all' ? undefined : filters.status,
-      limit: limit.value,
-      offset: offset.value,
-    })
+    const page = await fetchPageWithBackoff(
+      async (offset) =>
+        (
+          await api.models.list({
+            q: filters.q.trim() || undefined,
+            vendor_id: filters.vendor_id || undefined,
+            category_id: filters.category_id || undefined,
+            status: filters.status === 'all' ? undefined : filters.status,
+            limit: limit.value,
+            offset,
+          })
+        ).data,
+      offset.value,
+      limit.value,
+    )
     if (seq !== listSeq) return
-    models.value = response.data.items
-    limit.value = response.data.limit
+    models.value = page.items
+    limit.value = page.limit
+    offset.value = page.offset
     loading.value = false
-    void loadVersions(response.data.items, seq)
+    void loadVersions(page.items, seq)
   } catch (err) {
     if (seq !== listSeq) return
     error.value = apiErrorText(err)
@@ -174,6 +190,9 @@ onUnmounted(() => window.clearTimeout(debounceTimer))
     <AppIcon name="alert" :size="16" />{{ error }}
     <button class="btn btn-sm banner-action" @click="load">重试</button>
   </div>
+  <div v-if="versionFailures" class="banner warning" role="status">
+    <AppIcon name="alert" :size="16" />部分型号版本读取失败（{{ versionFailures }} 个），「最新发布」列可能不完整。
+  </div>
 
   <div class="card">
     <div v-if="loading" class="loading-block" aria-label="正在加载型号">
@@ -201,7 +220,7 @@ onUnmounted(() => window.clearTimeout(debounceTimer))
           </tr>
         </thead>
         <tbody>
-          <tr v-for="model in models" :key="model.model_code" class="clickable" @click="router.push(`/models/${model.model_code}`)">
+          <tr v-for="model in models" :key="model.model_code" class="clickable" @click="router.push(`/models/${encodeURIComponent(model.model_code)}`)">
             <td class="mono">{{ model.model_code }}</td>
             <td>
               <div>{{ model.name ?? '—' }}</div>
@@ -215,7 +234,7 @@ onUnmounted(() => window.clearTimeout(debounceTimer))
             <td><StatusBadge :status="model.status" /></td>
             <td class="muted nowrap">{{ formatTime(model.updated_at) }}</td>
             <td class="actions">
-              <button class="btn btn-sm btn-ghost" @click.stop="router.push(`/models/${model.model_code}`)">
+              <button class="btn btn-sm btn-ghost" @click.stop="router.push(`/models/${encodeURIComponent(model.model_code)}`)">
                 查看<AppIcon name="chevron" :size="14" />
               </button>
             </td>

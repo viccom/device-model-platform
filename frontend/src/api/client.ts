@@ -57,7 +57,7 @@ export interface ApiResponse<T> {
   etag: string | null
 }
 
-export async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
+async function send(method: string, path: string, options: RequestOptions = {}): Promise<Response> {
   const { query, body, etag, auth = true } = options
   const params = new URLSearchParams()
   if (query) {
@@ -86,8 +86,23 @@ export async function request<T>(method: string, path: string, options: RequestO
   } catch (error) {
     throw new ApiError(0, 'network_error', `网络错误：${error instanceof Error ? error.message : String(error)}`)
   }
+  return response
+}
 
+export async function requestText(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ text: string; etag: string | null }> {
+  const response = await send('GET', path, options)
   const text = await response.text()
+  if (!response.ok) return throwApiError(response, text)
+  return { text, etag: response.headers.get('etag') }
+}
+
+export async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
+  const response = await send(method, path, options)
+  const text = await response.text()
+  if (!response.ok) return throwApiError(response, text)
   let parsed: unknown = null
   if (text) {
     try {
@@ -96,23 +111,33 @@ export async function request<T>(method: string, path: string, options: RequestO
       parsed = text
     }
   }
-  if (!response.ok) {
-    const errorBody =
-      parsed && typeof parsed === 'object' && 'error' in parsed
-        ? (parsed as ApiErrorBody).error
-        : null
-    const code = errorBody?.code ?? `http_${response.status}`
-    const message =
-      errorBody?.message ?? (typeof parsed === 'string' && parsed ? parsed : `HTTP ${response.status}`)
-    const details = errorBody?.details ?? []
-    if (response.status === 401) unauthorizedHandler?.()
-    throw new ApiError(response.status, code, message, details)
-  }
   return { data: parsed as T, etag: response.headers.get('etag') }
+}
+
+async function throwApiError(response: Response, text: string): Promise<never> {
+  let parsed: unknown = null
+  if (text) {
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = text
+    }
+  }
+  const errorBody =
+    parsed && typeof parsed === 'object' && 'error' in parsed
+      ? (parsed as ApiErrorBody).error
+      : null
+  const code = errorBody?.code ?? `http_${response.status}`
+  const message =
+    errorBody?.message ?? (typeof parsed === 'string' && parsed ? parsed : `HTTP ${response.status}`)
+  const details = errorBody?.details ?? []
+  if (response.status === 401) unauthorizedHandler?.()
+  throw new ApiError(response.status, code, message, details)
 }
 
 export const http = {
   get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, options),
+  text: (path: string, options?: RequestOptions) => requestText(path, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>('POST', path, { ...options, body }),
   patch: <T>(path: string, body: unknown, etag: string | null, options?: RequestOptions) =>

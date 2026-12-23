@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import BaseModal from './BaseModal.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import { api } from '@/api'
 import type { CreateBusinessProfilePayload, PatchBusinessProfilePayload } from '@/api'
 import type { BusinessField, BusinessProfile } from '@/api/types'
 import { useToastStore } from '@/stores/toast'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
+import { apiErrorText } from '@/utils/errors'
 import { prettyJson, splitList } from '@/utils/format'
 
 const props = defineProps<{
@@ -25,9 +26,7 @@ const form = reactive({
 })
 const etag = ref<string | null>(null)
 const loading = ref(false)
-const submitting = ref(false)
-const error = ref<string | null>(null)
-const errors = ref<Record<string, string>>({})
+const { submitting, error, errors, reset: resetFormErrors, run } = useFormSubmit()
 
 const editing = computed(() => Boolean(props.profile))
 const title = computed(() => (editing.value ? `编辑业务子集 · ${props.profile?.profile_id}` : '新建业务子集'))
@@ -47,8 +46,7 @@ function reset() {
   form.select = '*'
   form.extendText = '[]'
   etag.value = null
-  error.value = null
-  errors.value = {}
+  resetFormErrors()
 }
 
 async function init() {
@@ -82,13 +80,10 @@ function parseExtend(): BusinessField[] | null {
 }
 
 async function submit() {
-  if (submitting.value || loading.value) return
-  error.value = null
-  errors.value = {}
+  if (loading.value) return
   const extend = parseExtend()
   if (!extend) return
-  submitting.value = true
-  try {
+  await run(async () => {
     let saved: BusinessProfile
     if (props.profile) {
       const payload: PatchBusinessProfilePayload = {
@@ -118,12 +113,7 @@ async function submit() {
     toast.success(editing.value ? '业务子集已保存' : '业务子集已创建')
     emit('saved', saved)
     emit('close')
-  } catch (err) {
-    errors.value = fieldErrorMap(err)
-    error.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 watch(
@@ -131,6 +121,7 @@ watch(
   (open) => {
     if (open) void init()
   },
+  { immediate: true },
 )
 </script>
 

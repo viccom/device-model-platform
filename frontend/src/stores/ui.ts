@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
+import { THEME_STORAGE_KEY } from '@/utils/theme'
 
 export type Theme = 'light' | 'dark'
 
@@ -21,10 +22,8 @@ interface ConfirmState {
   resolve: ((value: boolean) => void) | null
 }
 
-const THEME_KEY = 'dmp_theme'
-
 export const useUiStore = defineStore('ui', () => {
-  const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_KEY) : null
+  const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_STORAGE_KEY) : null
   const theme = ref<Theme>(stored === 'dark' ? 'dark' : 'light')
   const paletteOpen = ref(false)
   const confirmState = ref<ConfirmState>({
@@ -44,7 +43,7 @@ export const useUiStore = defineStore('ui', () => {
   function setTheme(next: Theme) {
     theme.value = next
     try {
-      localStorage.setItem(THEME_KEY, next)
+      localStorage.setItem(THEME_STORAGE_KEY, next)
     } catch {
       /* ignore */
     }
@@ -64,6 +63,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function confirm(options: ConfirmOptions): Promise<boolean> {
+    confirmState.value.resolve?.(false)
     return new Promise((resolve) => {
       confirmState.value = {
         open: true,

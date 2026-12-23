@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, toRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from './AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUiStore } from '@/stores/ui'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 interface PaletteItem {
   kind: 'page' | 'model'
@@ -23,6 +24,14 @@ const router = useRouter()
 const query = ref('')
 const index = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
+const rootRef = ref<HTMLElement | null>(null)
+const itemRefs = ref<HTMLElement[]>([])
+const openRef = toRef(ui, 'paletteOpen')
+
+useFocusTrap(openRef, rootRef, {
+  onEscape: () => ui.closePalette(),
+  initialFocus: () => inputRef.value,
+})
 
 const pages = computed<PaletteItem[]>(() => {
   const base: PaletteItem[] = [
@@ -82,6 +91,14 @@ watch(items, () => {
   if (index.value >= items.value.length) index.value = Math.max(0, items.value.length - 1)
 })
 
+watch(index, async (value) => {
+  await nextTick()
+  const element = itemRefs.value[value]
+  if (element && typeof element.scrollIntoView === 'function') {
+    element.scrollIntoView({ block: 'nearest' })
+  }
+})
+
 function choose(item: PaletteItem | undefined) {
   if (!item) return
   ui.closePalette()
@@ -99,30 +116,34 @@ function onKeydown(event: KeyboardEvent) {
   } else if (event.key === 'Enter') {
     event.preventDefault()
     choose(list[index.value])
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    ui.closePalette()
   }
 }
 </script>
 
 <template>
   <div v-if="ui.paletteOpen" class="palette-backdrop" role="presentation" @click.self="ui.closePalette()">
-    <div class="palette" role="dialog" aria-modal="true" aria-label="命令面板">
+    <div ref="rootRef" class="palette" role="dialog" aria-modal="true" aria-label="命令面板">
       <input
         ref="inputRef"
         v-model="query"
         class="palette-input"
         placeholder="搜索型号、页面或操作…"
         aria-label="命令面板搜索"
+        aria-controls="palette-list"
+        :aria-expanded="ui.paletteOpen"
+        :aria-activedescendant="items[index] ? `palette-option-${index}` : undefined"
         @keydown="onKeydown"
       />
-      <div class="palette-list">
+      <div id="palette-list" class="palette-list" role="listbox">
         <div
           v-for="(item, idx) in items"
           :key="`${item.kind}:${item.id}`"
+          :id="`palette-option-${idx}`"
           class="palette-item"
           :class="{ selected: idx === index }"
+          role="option"
+          :aria-selected="idx === index"
+          ref="itemRefs"
           @mouseenter="index = idx"
           @click="choose(item)"
         >

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
+import { safeRedirect } from '@/utils/url'
 
 const auth = useAuthStore()
 const toast = useToastStore()
@@ -14,6 +15,14 @@ const token = ref('')
 const submitting = ref(false)
 const localError = ref<string | null>(null)
 
+onMounted(() => {
+  if (auth.error) {
+    localError.value = auth.error
+  } else if (route.query.reason === 'bootstrap') {
+    localError.value = '无法加载用户身份，请检查网络后重新登录'
+  }
+})
+
 async function submit() {
   if (submitting.value) return
   localError.value = null
@@ -21,9 +30,7 @@ async function submit() {
   try {
     await auth.login(token.value)
     toast.success(`欢迎，${auth.displayName}`)
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-      ? route.query.redirect
-      : '/overview'
+    const redirect = safeRedirect(route.query.redirect) ?? '/overview'
     await router.replace(redirect)
   } catch (error) {
     localError.value = auth.error ?? (error instanceof Error ? error.message : String(error))
@@ -51,7 +58,8 @@ async function submit() {
           v-model="token"
           class="input input-lg"
           type="password"
-          autocomplete="off"
+          autocomplete="current-password"
+          spellcheck="false"
           placeholder="粘贴平台 API Token"
           :aria-invalid="localError ? 'true' : undefined"
           :disabled="submitting"

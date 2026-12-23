@@ -11,7 +11,7 @@ interface NavItem {
   icon: string
   to: string
   admin?: boolean
-  count?: number | null
+  count?: string | number | null
 }
 
 const route = useRoute()
@@ -30,10 +30,11 @@ const groups = computed(() => [
   {
     label: '目录',
     items: [
-      { id: 'models', label: '型号', icon: 'box', to: '/models', count: catalog.modelsLoaded ? catalog.models.length : null },
-      { id: 'vendors', label: '厂商', icon: 'vendor', to: '/vendors', count: catalog.vendorsLoaded ? catalog.vendors.length : null },
+      { id: 'models', label: '型号', icon: 'box', to: '/models', count: catalog.modelsLoaded ? `${catalog.models.length}${catalog.modelsTruncated ? '+' : ''}` : null },
+      { id: 'vendors', label: '厂商', icon: 'vendor', to: '/vendors', count: catalog.vendorsLoaded ? `${catalog.vendors.length}${catalog.vendorsTruncated ? '+' : ''}` : null },
       { id: 'categories', label: '品类', icon: 'tag', to: '/categories', count: catalog.categoriesLoaded ? catalog.categoryOptions.length : null },
       { id: 'projections', label: '投影', icon: 'layers', to: '/projections', count: catalog.projectionsLoaded ? catalog.projections.length : null },
+      { id: 'documents', label: '资料', icon: 'file', to: '/documents' },
     ] as NavItem[],
   },
   {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import DocumentLink from '@/components/DocumentLink.vue'
 import DocumentFormModal from '@/components/DocumentFormModal.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -11,6 +12,7 @@ import { useToastStore } from '@/stores/toast'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorText } from '@/utils/errors'
 import { documentTypeLabel, ownerTypeLabel, shortHash } from '@/utils/format'
+import { fetchPageWithBackoff } from '@/utils/pagination'
 
 const auth = useAuthStore()
 const toast = useToastStore()
@@ -36,16 +38,24 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const response = await api.documents.list({
-      owner_type: (filters.owner_type || undefined) as DocumentOwnerType | undefined,
-      owner_id: filters.owner_id.trim() || undefined,
-      doc_type: (filters.doc_type || undefined) as DocumentType | undefined,
-      limit: limit.value,
-      offset: offset.value,
-    })
+    const page = await fetchPageWithBackoff(
+      async (offset) =>
+        (
+          await api.documents.list({
+            owner_type: (filters.owner_type || undefined) as DocumentOwnerType | undefined,
+            owner_id: filters.owner_id.trim() || undefined,
+            doc_type: (filters.doc_type || undefined) as DocumentType | undefined,
+            limit: limit.value,
+            offset,
+          })
+        ).data,
+      offset.value,
+      limit.value,
+    )
     if (seq !== requestSeq) return
-    documents.value = response.data.items
-    limit.value = response.data.limit
+    documents.value = page.items
+    limit.value = page.limit
+    offset.value = page.offset
   } catch (err) {
     if (seq !== requestSeq) return
     error.value = apiErrorText(err)
@@ -168,7 +178,7 @@ onUnmounted(() => window.clearTimeout(debounceTimer))
             <td class="mono">{{ ownerTypeLabel(document.owner_type) }}:{{ document.owner_id }}</td>
             <td class="mono">{{ document.version ?? '—' }}</td>
             <td>{{ document.lang ?? '—' }}</td>
-            <td class="url-cell"><a :href="document.uri" :title="document.uri" target="_blank" rel="noreferrer">{{ document.uri }}</a></td>
+            <td class="url-cell"><DocumentLink :uri="document.uri" /></td>
             <td class="mono muted" :title="document.checksum ?? ''">{{ shortHash(document.checksum) }}</td>
             <td class="actions">
               <button class="btn btn-sm" :disabled="!canWrite" @click="openEdit(document)">编辑</button>

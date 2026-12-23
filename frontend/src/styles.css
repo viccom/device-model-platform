@@ -8,9 +8,10 @@
   --text: #161b22;
   --text-2: #344054;
   --muted: #667085;
-  --faint: #98a2b3;
+  --faint: #6b7280;
   --primary: #1f4e8c;
   --primary-hover: #183d6e;
+  --on-primary: #ffffff;
   --primary-soft: #e8f0fb;
   --success: #16794b;
   --success-soft: #e6f5ee;
@@ -39,9 +40,10 @@
   --text: #e6edf3;
   --text-2: #c2ccd6;
   --muted: #8b98a8;
-  --faint: #647080;
+  --faint: #7a8696;
   --primary: #6ea8f0;
   --primary-hover: #8ab8f5;
+  --on-primary: #0b0f14;
   --primary-soft: #16283f;
   --success: #4ac48a;
   --success-soft: #122c21;
@@ -107,7 +109,7 @@ a:hover { text-decoration: underline; }
   height: 32px;
   border-radius: 8px;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   display: grid;
   place-items: center;
   font-weight: 700;
@@ -300,8 +302,8 @@ a:hover { text-decoration: underline; }
 }
 
 .btn:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-2); color: var(--text); }
-.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--on-primary); }
 .btn-danger { color: var(--danger); border-color: var(--border); }
 .btn-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
@@ -525,8 +527,8 @@ a:hover { text-decoration: underline; }
 
 .toast-root { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 80; }
 .toast { background: var(--text); color: var(--bg); padding: 9px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-md); font-size: 12px; max-width: 360px; animation: toast-in 0.16s ease-out; }
-.toast.success { background: var(--success); color: #fff; }
-.toast.error { background: var(--danger); color: #fff; }
+.toast.success { background: var(--success); color: var(--on-primary); }
+.toast.error { background: var(--danger); color: var(--on-primary); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); display: inline-block; }
@@ -564,6 +566,16 @@ a:hover { text-decoration: underline; }
 .field-label { color: var(--muted); font-size: 12px; font-weight: 500; }
 .field-hint { color: var(--faint); font-size: 11px; }
 .field-error { color: var(--danger); font-size: 11px; }
+.error-summary {
+  margin: 0 0 12px;
+  padding: 8px 12px 8px 26px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .form-grid .span-2 { grid-column: 1 / -1; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -610,6 +622,8 @@ a:hover { text-decoration: underline; }
 .identifier-grid { display: grid; grid-template-columns: 130px minmax(110px, 1fr) minmax(150px, 1fr) minmax(120px, 1fr) 32px; gap: 8px; align-items: center; min-width: 640px; }
 .identifier-grid.header-row { color: var(--muted); font-size: 11px; }
 .url-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.document-link a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-cell { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projection-card { cursor: pointer; transition: border-color 0.14s ease, box-shadow 0.14s ease; }
 .projection-card:hover { border-color: var(--border-strong); }

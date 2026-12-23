@@ -1,29 +1,18 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useUiStore } from '@/stores/ui'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const ui = useUiStore()
+const rootRef = ref<HTMLElement | null>(null)
 const confirmButton = ref<HTMLButtonElement | null>(null)
+const cancelButton = ref<HTMLButtonElement | null>(null)
+const openRef = computed(() => ui.confirmState.open)
 
-function onKeydown(event: KeyboardEvent) {
-  if (!ui.confirmState.open) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    ui.resolveConfirm(false)
-  }
-}
-
-watch(
-  () => ui.confirmState.open,
-  async (open) => {
-    if (!open) return
-    await nextTick()
-    confirmButton.value?.focus()
-  },
-)
-
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
+useFocusTrap(openRef, rootRef, {
+  onEscape: () => ui.resolveConfirm(false),
+  initialFocus: () => (ui.confirmState.danger ? cancelButton.value : confirmButton.value),
+})
 </script>
 
 <template>
@@ -33,13 +22,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     role="presentation"
     @click.self="ui.resolveConfirm(false)"
   >
-    <div class="modal modal-sm" role="dialog" aria-modal="true" :aria-label="ui.confirmState.title">
+    <div ref="rootRef" class="modal modal-sm" role="dialog" aria-modal="true" :aria-label="ui.confirmState.title">
       <div class="modal-header">
         <div class="modal-title">{{ ui.confirmState.title }}</div>
       </div>
       <div class="modal-body">{{ ui.confirmState.message }}</div>
       <div class="modal-footer">
-        <button class="btn" @click="ui.resolveConfirm(false)">{{ ui.confirmState.cancelText }}</button>
+        <button ref="cancelButton" class="btn" @click="ui.resolveConfirm(false)">{{ ui.confirmState.cancelText }}</button>
         <button
           ref="confirmButton"
           class="btn"

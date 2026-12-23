@@ -29,10 +29,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => {
-  ui.applyTheme()
-  window.addEventListener('keydown', onKeydown)
-})
+onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 

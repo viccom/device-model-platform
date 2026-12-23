@@ -4,6 +4,7 @@ import {
   getStoredToken,
   http,
   request,
+  requestText,
   setUnauthorizedHandler,
   storeToken,
 } from './client'
@@ -100,5 +101,15 @@ describe('API client', () => {
       status: 0,
       code: 'network_error',
     })
+  })
+
+  it('returns the raw response text for byte-exact downloads', async () => {
+    const raw = '{\n  "schema": 1\n}\n'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse(200, raw, { etag: '"9"' })))
+
+    const response = await requestText('/api/v1/sync/bundle')
+
+    expect(response.text).toBe(raw)
+    expect(response.etag).toBe('"9"')
   })
 })

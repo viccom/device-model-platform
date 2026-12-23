@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { useToastStore } from '@/stores/toast'
 import { copyText } from '@/utils/clipboard'
+import { downloadTextFile } from '@/utils/download'
 import { prettyJson } from '@/utils/format'
 
 const props = withDefaults(
@@ -24,13 +25,7 @@ async function copy() {
 
 function download() {
   if (!props.downloadName) return
-  const blob = new Blob([text.value], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = props.downloadName
-  anchor.click()
-  URL.revokeObjectURL(url)
+  downloadTextFile(text.value, props.downloadName)
   toast.success('JSON 已下载')
 }
 </script>

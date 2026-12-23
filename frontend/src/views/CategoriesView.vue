@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import BaseModal from '@/components/BaseModal.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { api } from '@/api'
@@ -10,7 +11,7 @@ import type { Category, CategoryNode, SemanticTag } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useToastStore } from '@/stores/toast'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
+import { apiErrorText } from '@/utils/errors'
 import { prettyJson, formatTime } from '@/utils/format'
 
 const auth = useAuthStore()
@@ -23,10 +24,15 @@ const query = ref('')
 const modalOpen = ref(false)
 const editing = ref<Category | null>(null)
 const etag = ref<string | null>(null)
-const submitting = ref(false)
-const formError = ref<string | null>(null)
-const formErrors = ref<Record<string, string>>({})
-const form = reactive({ category_id: '', parent_id: '', name: '', desc: '', semanticTagsText: '[]' })
+const { submitting, error: formError, errors: formErrors, reset: resetFormErrors, run } = useFormSubmit()
+const form = reactive({
+  category_id: '',
+  parent_id: '',
+  name: '',
+  desc: '',
+  semanticTagsText: '[]',
+  extensionsText: '{}',
+})
 
 const canWrite = computed(() => auth.can('editor'))
 const modalTitle = computed(() => (editing.value ? `编辑品类 · ${editing.value.category_id}` : '新建品类'))
@@ -81,8 +87,8 @@ function resetForm() {
   form.name = ''
   form.desc = ''
   form.semanticTagsText = '[]'
-  formError.value = null
-  formErrors.value = {}
+  form.extensionsText = '{}'
+  resetFormErrors()
 }
 
 function openCreate(parentId = '') {
@@ -103,8 +109,8 @@ async function openEdit(category: Category) {
     form.name = response.data.name
     form.desc = response.data.desc ?? ''
     form.semanticTagsText = prettyJson(response.data.semantic_tags)
-    formError.value = null
-    formErrors.value = {}
+    form.extensionsText = prettyJson(response.data.extensions)
+    resetFormErrors()
     modalOpen.value = true
   } catch (err) {
     toast.error(apiErrorText(err))
@@ -125,20 +131,33 @@ function parseSemanticTags(): SemanticTag[] | null {
   }
 }
 
+function parseExtensions(): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(form.extensionsText.trim() || '{}')
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      formError.value = 'extensions 必须是 JSON 对象'
+      return null
+    }
+    return parsed as Record<string, unknown>
+  } catch (err) {
+    formError.value = `extensions JSON 解析失败：${err instanceof Error ? err.message : String(err)}`
+    return null
+  }
+}
+
 async function submit() {
-  if (submitting.value) return
-  formError.value = null
-  formErrors.value = {}
   const semanticTags = parseSemanticTags()
   if (!semanticTags) return
-  submitting.value = true
-  try {
+  const extensions = parseExtensions()
+  if (!extensions) return
+  await run(async () => {
     if (editing.value) {
       const payload: PatchCategoryPayload = {
         parent_id: form.parent_id || null,
         name: form.name.trim(),
         desc: form.desc.trim() || null,
         semantic_tags: semanticTags,
+        extensions,
       }
       await api.categories.patch(editing.value.category_id, payload, etag.value)
     } else {
@@ -148,18 +167,14 @@ async function submit() {
         parent_id: form.parent_id || undefined,
         desc: form.desc.trim() || undefined,
         semantic_tags: semanticTags,
+        extensions,
       }
       await api.categories.create(payload)
     }
     toast.success(editing.value ? '品类已保存' : '品类已创建')
     modalOpen.value = false
     await catalog.loadCategories(true)
-  } catch (err) {
-    formErrors.value = fieldErrorMap(err)
-    formError.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 onMounted(() => void load())
@@ -251,6 +266,11 @@ onMounted(() => void load())
         <textarea id="category-tags" v-model="form.semanticTagsText" class="textarea" spellcheck="false" />
         <div v-if="formErrors.semantic_tags" class="field-error">{{ formErrors.semantic_tags }}</div>
         <div v-else class="field-hint">每项形如 {"semantic_id":"meter.voltage_a","name":"A 相电压"}。</div>
+      </div>
+      <div class="field span-2">
+        <label class="field-label" for="category-extensions">extensions（x_* JSON 对象）</label>
+        <textarea id="category-extensions" v-model="form.extensionsText" class="textarea" style="min-height: 90px" spellcheck="false" />
+        <div class="field-hint">键必须以 x_ 开头，例如 {"x_icon":"meter"}。</div>
       </div>
     </form>
     <template #footer>

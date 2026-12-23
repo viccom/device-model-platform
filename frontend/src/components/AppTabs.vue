@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { nextTick, ref } from 'vue'
+
 const props = defineProps<{ modelValue: string; tabs: Array<{ id: string; label: string }> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const tabRefs = ref<HTMLButtonElement[]>([])
 
-function selectAt(index: number) {
+async function selectAt(index: number) {
   const tab = props.tabs[(index + props.tabs.length) % props.tabs.length]
-  if (tab) emit('update:modelValue', tab.id)
+  if (!tab) return
+  emit('update:modelValue', tab.id)
+  await nextTick()
+  tabRefs.value[(index + props.tabs.length) % props.tabs.length]?.focus()
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -34,9 +40,13 @@ function onKeydown(event: KeyboardEvent) {
       type="button"
       class="tab"
       :class="{ active: modelValue === tab.id }"
+      :id="`tab-${tab.id}`"
       role="tab"
       :aria-selected="modelValue === tab.id"
+      :aria-controls="`panel-${tab.id}`"
+      :tabindex="modelValue === tab.id ? 0 : -1"
       :data-tab="tab.id"
+      ref="tabRefs"
       @click="emit('update:modelValue', tab.id)"
     >
       {{ tab.label }}

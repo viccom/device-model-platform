@@ -11,6 +11,7 @@ test.describe('management UI', () => {
     await page.getByRole('button', { name: '登录' }).click()
     await expect(page).toHaveURL(/\/overview$/)
     await expect(page.getByText('快速定位')).toBeVisible()
+    await expect(page.getByRole('button', { name: '资料' })).toBeVisible()
 
     await page.goto('/locate')
     await page.getByTestId('locate-input').fill('dtz341')
@@ -71,5 +72,28 @@ test.describe('management UI', () => {
 
     await page.getByRole('button', { name: '切换深色主题' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  })
+
+  test('creates a vendor and registers a document through modals', async ({ page }) => {
+    const mock = await installMockApi(page, 'admin')
+    await page.addInitScript(() => window.localStorage.setItem('dmp_token', 'dmp_admin_token'))
+
+    await page.goto('/vendors')
+    await page.getByRole('button', { name: /新建厂商/ }).click()
+    await page.fill('#vendor-id', 'siemens')
+    await page.fill('#vendor-name', 'Siemens')
+    await page.fill('#vendor-extensions', '{"x_region":"de"}')
+    await page.getByRole('dialog', { name: '新建厂商' }).getByRole('button', { name: '创建' }).click()
+    await expect(page.getByText('厂商已创建')).toBeVisible()
+    expect(mock.calls).toContain('POST /api/v1/vendors')
+
+    await page.goto('/documents')
+    await page.getByRole('button', { name: /登记资料/ }).click()
+    await page.fill('#doc-title', '现场手册')
+    await page.fill('#doc-owner-id', 'acme-dtz341')
+    await page.fill('#doc-uri', 'https://example.com/field-manual.pdf')
+    await page.getByRole('dialog', { name: '登记资料引用' }).getByRole('button', { name: '登记' }).click()
+    await expect(page.getByText('资料引用已登记')).toBeVisible()
+    expect(mock.calls).toContain('POST /api/v1/documents')
   })
 })

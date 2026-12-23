@@ -30,11 +30,6 @@ export function prettyJson(value: unknown): string {
   return JSON.stringify(value, null, 2)
 }
 
-export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return String(error)
-}
-
 export function statusLabel(status: string | null | undefined): string {
   const labels: Record<string, string> = {
     draft: '草稿',

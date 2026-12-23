@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import BaseModal from './BaseModal.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import { api } from '@/api'
 import type { CreateVersionPayload } from '@/api'
 import type { ModelVersion } from '@/api/types'
 import { useToastStore } from '@/stores/toast'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
 
 const props = defineProps<{ open: boolean; modelCode: string; versions: ModelVersion[] }>()
 const emit = defineEmits<{ close: []; created: [version: ModelVersion] }>()
@@ -19,9 +19,7 @@ const form = reactive({
   breaking: false,
   compatNotes: '',
 })
-const submitting = ref(false)
-const error = ref<string | null>(null)
-const errors = ref<Record<string, string>>({})
+const { submitting, error, reset: resetFormErrors, run } = useFormSubmit()
 
 const sourceOptions = computed(() =>
   [...props.versions].sort((left, right) => right.revision - left.revision),
@@ -34,16 +32,11 @@ function reset() {
   form.from_revision = ''
   form.breaking = false
   form.compatNotes = ''
-  error.value = null
-  errors.value = {}
+  resetFormErrors()
 }
 
 async function submit() {
-  if (submitting.value) return
-  submitting.value = true
-  error.value = null
-  errors.value = {}
-  try {
+  await run(async () => {
     const payload: CreateVersionPayload = {}
     if (form.label.trim()) payload.label = form.label.trim()
     if (form.hardware_rev.trim()) payload.hardware_rev = form.hardware_rev.trim()
@@ -56,12 +49,7 @@ async function submit() {
     toast.success(`已创建草稿 @${response.data.revision}`)
     emit('created', response.data)
     emit('close')
-  } catch (err) {
-    errors.value = fieldErrorMap(err)
-    error.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 watch(
@@ -69,6 +57,7 @@ watch(
   (open) => {
     if (open) reset()
   },
+  { immediate: true },
 )
 </script>
 

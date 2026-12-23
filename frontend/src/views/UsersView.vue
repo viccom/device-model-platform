@@ -261,11 +261,19 @@ onMounted(() => void load())
         </div>
         <div class="field span-2">
           <label class="field-label" for="user-role">角色 *</label>
-          <select id="user-role" v-model="form.role" class="select">
+          <select
+            id="user-role"
+            v-model="form.role"
+            class="select"
+            :disabled="editingUser?.user_id === currentUserId"
+          >
             <option value="viewer">viewer · 只读</option>
             <option value="editor">editor · 写草稿</option>
             <option value="admin">admin · 管理员</option>
           </select>
+          <div v-if="editingUser?.user_id === currentUserId" class="field-hint">
+            不能修改当前登录用户的角色；如需变更请使用另一个管理员账号。
+          </div>
         </div>
       </form>
       <template #footer>

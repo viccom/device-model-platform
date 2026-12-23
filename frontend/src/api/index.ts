@@ -183,6 +183,8 @@ export const api = {
   search: (params: { q: string; vendor_id?: string; category_id?: string; limit?: number }) =>
     http.get<SearchResponse>('/api/v1/search', { query: params }),
   bundle: (params: BundleQuery) => http.get<BundleEnvelope>('/api/v1/sync/bundle', { query: { ...params } }),
+  bundleText: (params: BundleQuery) =>
+    http.text('/api/v1/sync/bundle', { query: { ...params } }),
 
   vendors: {
     list: (params: { q?: string; limit?: number; offset?: number } = {}) =>

@@ -68,7 +68,7 @@ function remove(index: number) {
         :disabled="disabled"
         placeholder="备注（可选）"
         :aria-label="`第 ${index + 1} 个候选键备注`"
-        @input="replace(index, { ...row, note: ($event.target as HTMLInputElement).value.trim() || null })"
+        @input="replace(index, { ...row, note: ($event.target as HTMLInputElement).value || null })"
       />
       <button
         type="button"

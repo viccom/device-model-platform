@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const props = withDefaults(
   defineProps<{
@@ -15,54 +16,15 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: [] }>()
 const rootRef = ref<HTMLElement | null>(null)
+const openRef = computed(() => props.open)
 
-function focusableItems(): HTMLElement[] {
-  if (!rootRef.value) return []
-  return Array.from(
-    rootRef.value.querySelectorAll<HTMLElement>(
-      'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-    ),
-  ).filter((element) => element.offsetParent !== null)
-}
-
-async function focusFirst() {
-  await nextTick()
-  const items = focusableItems()
-  const preferred = items.find((element) => element.matches('input, select, textarea'))
-  ;(preferred ?? items[0])?.focus()
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (!props.open) return
-  if (event.key === 'Escape' && props.dismissible) {
-    event.preventDefault()
-    emit('close')
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableItems()
-  if (!items.length) return
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault()
-    first.focus()
-  }
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) void focusFirst()
+useFocusTrap(openRef, rootRef, {
+  onEscape: () => {
+    if (props.dismissible) emit('close')
   },
-  { immediate: true },
-)
-
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
+  initialFocus: () =>
+    rootRef.value?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'),
+})
 </script>
 
 <template>

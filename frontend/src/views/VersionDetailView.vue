@@ -4,12 +4,15 @@ import { useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import AppTabs from '@/components/AppTabs.vue'
 import BaseModal from '@/components/BaseModal.vue'
+import CommProfileTable from '@/components/CommProfileTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import FormErrorSummary from '@/components/FormErrorSummary.vue'
 import JsonViewer from '@/components/JsonViewer.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import TagTable from '@/components/TagTable.vue'
 import { api } from '@/api'
-import type { DeviceModel, ModelVersion, TagTemplate, VersionContent } from '@/api/types'
+import type { DeviceModel, ModelVersion, VersionContent } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import { useUiStore } from '@/stores/ui'
@@ -79,32 +82,6 @@ function deleteDisabledReason(): string | undefined {
   if (!auth.can('editor')) return '需要 editor 或 admin 角色'
   if (version.value?.status !== 'draft') return '只有草稿版本可以删除'
   return undefined
-}
-
-function serialSummary(serial: { baud: number; data_bits: number; stop_bits: number; parity: string } | null): string {
-  if (!serial) return '—'
-  const parity = serial.parity === 'none' ? 'N' : serial.parity === 'even' ? 'E' : serial.parity === 'odd' ? 'O' : serial.parity
-  return `${serial.baud} ${serial.data_bits}${parity}${serial.stop_bits}`
-}
-
-function mapSummary(values: Record<string, string>): string {
-  const entries = Object.entries(values)
-  return entries.length ? entries.map(([key, value]) => `${key}=${value}`).join(', ') : '—'
-}
-
-function propsLabel(tag: TagTemplate): string {
-  const parts: string[] = []
-  if (tag.props.history) parts.push('history')
-  if (tag.props.deadband != null) parts.push(`deadband ${tag.props.deadband}`)
-  return parts.length ? parts.join(' / ') : '—'
-}
-
-function tagExtensions(tag: TagTemplate): string {
-  const entries = Object.entries(tag).filter(([key]) => key.startsWith('x_'))
-  if (!entries.length) return '—'
-  return entries
-    .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
-    .join('; ')
 }
 
 async function load(clearResult = false) {
@@ -371,28 +348,10 @@ watch(
 
     <AppTabs v-model="activeTab" :tabs="tabs" />
 
+    <div :id="`panel-${activeTab}`" role="tabpanel" :aria-labelledby="`tab-${activeTab}`">
     <div v-if="activeTab === 'tags'">
       <div v-if="!content.tags.length" class="card"><EmptyState icon="tag" title="暂无点位" sub="编辑草稿补充点表。" /></div>
-      <div v-else class="card">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>点位</th><th>semantic</th><th>类型</th><th>单位</th><th>读写</th><th>地址模板</th><th>props</th><th>描述</th><th>扩展</th></tr></thead>
-            <tbody>
-              <tr v-for="tag in content.tags" :key="tag.name">
-                <td class="mono">{{ tag.name }}</td>
-                <td class="mono">{{ tag.semantic ?? '—' }}</td>
-                <td>{{ tag.data_type }}</td>
-                <td>{{ tag.unit ?? '—' }}</td>
-                <td>{{ tag.rw }}</td>
-                <td class="mono">{{ tag.addr_template ?? '—' }}</td>
-                <td class="muted">{{ propsLabel(tag) }}</td>
-                <td class="muted">{{ tag.desc ?? '—' }}</td>
-                <td class="mono muted">{{ tagExtensions(tag) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <TagTable v-else :tags="content.tags" />
     </div>
 
     <div v-else-if="activeTab === 'params'">
@@ -416,25 +375,7 @@ watch(
 
     <div v-else-if="activeTab === 'comm'">
       <div v-if="!content.comm_profiles.length" class="card"><EmptyState icon="activity" title="该版本没有通讯档案" sub="可在草稿中补充 Modbus / OPC UA / S7 等通讯描述。" /></div>
-      <div v-else class="card">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>profile_id</th><th>协议</th><th>传输</th><th>串口</th><th>寻址</th><th>默认参数</th><th>能力</th><th>说明</th></tr></thead>
-            <tbody>
-              <tr v-for="profile in content.comm_profiles" :key="profile.profile_id">
-                <td class="mono">{{ profile.profile_id }}</td>
-                <td>{{ profile.protocol }}</td>
-                <td>{{ profile.transport }}</td>
-                <td class="mono">{{ serialSummary(profile.serial) }}</td>
-                <td class="mono">{{ mapSummary(profile.addressing) }}</td>
-                <td class="mono">{{ mapSummary(profile.defaults) }}</td>
-                <td>{{ profile.capabilities.join(', ') || '—' }}</td>
-                <td class="muted">{{ profile.desc ?? '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <CommProfileTable v-else :profiles="content.comm_profiles" />
     </div>
 
     <JsonViewer
@@ -444,9 +385,11 @@ watch(
       max-height="600px"
       :download-name="`${code}@${revision}.json`"
     />
+    </div>
 
     <BaseModal :open="editOpen" title="编辑草稿版本" size="lg" @close="editOpen = false">
       <div v-if="editError" class="banner error" role="alert">{{ editError }}</div>
+      <FormErrorSummary :errors="editErrors" />
       <form class="form-grid" @submit.prevent="saveDraft">
         <div class="field">
           <label class="field-label" for="edit-label">标签</label>
@@ -471,8 +414,7 @@ watch(
         <div class="field span-2">
           <label class="field-label" for="edit-content">content JSON（params / tags / comm_profiles）</label>
           <textarea id="edit-content" v-model="editForm.contentText" class="textarea" style="min-height: 320px" spellcheck="false" />
-          <div v-if="editErrors.content" class="field-error">{{ editErrors.content }}</div>
-          <div v-else class="field-hint">保存前仅做 JSON 语法校验；发布时服务端执行完整领域与协议地址校验。</div>
+          <div class="field-hint">保存前仅做 JSON 语法校验；发布时服务端执行完整领域与协议地址校验。</div>
         </div>
       </form>
       <template #footer>

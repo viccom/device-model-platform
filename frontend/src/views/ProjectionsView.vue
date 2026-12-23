@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import BaseModal from '@/components/BaseModal.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import BundlePreview from '@/components/BundlePreview.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -13,7 +14,7 @@ import { useAuthStore } from '@/stores/auth'
 import { projectionKey, useCatalogStore } from '@/stores/catalog'
 import { useToastStore } from '@/stores/toast'
 import { useUiStore } from '@/stores/ui'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
+import { apiErrorText } from '@/utils/errors'
 import { formatTime, prettyJson } from '@/utils/format'
 import { defaultProjectionRules, summarizeProjectionRules } from '@/utils/rules'
 
@@ -30,9 +31,7 @@ const previewModel = ref('')
 const modalOpen = ref(false)
 const editing = ref<Projection | null>(null)
 const etag = ref<string | null>(null)
-const submitting = ref(false)
-const formError = ref<string | null>(null)
-const formErrors = ref<Record<string, string>>({})
+const { submitting, error: formError, errors: formErrors, reset: resetFormErrors, run } = useFormSubmit()
 const form = reactive({ name: '', version: 1, output_schema: 1, rulesText: '' })
 
 const canWrite = computed(() => auth.can('editor'))
@@ -49,8 +48,7 @@ function resetForm() {
   form.version = 1
   form.output_schema = 1
   form.rulesText = prettyJson(defaultProjectionRules())
-  formError.value = null
-  formErrors.value = {}
+  resetFormErrors()
 }
 
 function syncSelections() {
@@ -98,8 +96,7 @@ async function openEdit(projection: Projection) {
     form.version = response.data.version
     form.output_schema = response.data.output_schema
     form.rulesText = prettyJson(response.data.rules)
-    formError.value = null
-    formErrors.value = {}
+    resetFormErrors()
     modalOpen.value = true
   } catch (err) {
     toast.error(apiErrorText(err))
@@ -121,13 +118,9 @@ function parseRules(): unknown | null {
 }
 
 async function submit() {
-  if (submitting.value) return
-  formError.value = null
-  formErrors.value = {}
   const rules = parseRules()
   if (rules == null) return
-  submitting.value = true
-  try {
+  await run(async () => {
     let saved: Projection
     if (editing.value) {
       const payload: PatchProjectionPayload = {
@@ -157,12 +150,7 @@ async function submit() {
     syncSelections()
     selectedKey.value = projectionKey(saved)
     if (saved.status === 'published') previewProjection.value = projectionKey(saved)
-  } catch (err) {
-    formErrors.value = fieldErrorMap(err)
-    formError.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 async function publishProjection(projection: Projection) {

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import BaseModal from './BaseModal.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import { api } from '@/api'
 import type { CreateDocumentPayload, PatchDocumentPayload } from '@/api'
 import type { Document, DocumentOwnerType, DocumentType } from '@/api/types'
 import { useToastStore } from '@/stores/toast'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
+import { apiErrorText } from '@/utils/errors'
 
 const props = defineProps<{
   open: boolean
@@ -29,9 +30,7 @@ const form = reactive({
 })
 const etag = ref<string | null>(null)
 const loading = ref(false)
-const submitting = ref(false)
-const error = ref<string | null>(null)
-const errors = ref<Record<string, string>>({})
+const { submitting, error, errors, reset: resetFormErrors, run } = useFormSubmit()
 
 const editingMode = computed(() => Boolean(props.editing))
 const title = computed(() => (editingMode.value ? '编辑资料引用' : '登记资料引用'))
@@ -75,8 +74,7 @@ function reset() {
   form.checksum = ''
   form.notes = ''
   etag.value = null
-  error.value = null
-  errors.value = {}
+  resetFormErrors()
   if (props.editing) fill(props.editing)
 }
 
@@ -96,11 +94,8 @@ async function init() {
 }
 
 async function submit() {
-  if (submitting.value || loading.value) return
-  submitting.value = true
-  error.value = null
-  errors.value = {}
-  try {
+  if (loading.value) return
+  await run(async () => {
     let saved: Document
     if (props.editing) {
       const payload: PatchDocumentPayload = {
@@ -135,12 +130,7 @@ async function submit() {
     toast.success(editingMode.value ? '资料引用已保存' : '资料引用已登记')
     emit('saved', saved)
     emit('close')
-  } catch (err) {
-    errors.value = fieldErrorMap(err)
-    error.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 watch(
@@ -148,6 +138,7 @@ watch(
   (open) => {
     if (open) void init()
   },
+  { immediate: true },
 )
 </script>
 

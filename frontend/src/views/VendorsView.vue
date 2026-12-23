@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import BaseModal from '@/components/BaseModal.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { api } from '@/api'
@@ -10,8 +11,8 @@ import type { Vendor } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore } from '@/stores/catalog'
 import { useToastStore } from '@/stores/toast'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
-import { formatTime, splitList } from '@/utils/format'
+import { apiErrorText } from '@/utils/errors'
+import { formatTime, prettyJson, splitList } from '@/utils/format'
 
 const auth = useAuthStore()
 const catalog = useCatalogStore()
@@ -24,10 +25,8 @@ const query = ref('')
 const modalOpen = ref(false)
 const editing = ref<Vendor | null>(null)
 const etag = ref<string | null>(null)
-const submitting = ref(false)
-const formError = ref<string | null>(null)
-const formErrors = ref<Record<string, string>>({})
-const form = reactive({ vendor_id: '', name: '', desc: '', aliases: '' })
+const { submitting, error: formError, errors: formErrors, reset: resetFormErrors, run } = useFormSubmit()
+const form = reactive({ vendor_id: '', name: '', desc: '', aliases: '', extensionsText: '{}' })
 let requestSeq = 0
 let debounceTimer: number | undefined
 
@@ -61,8 +60,8 @@ function openCreate() {
   form.name = ''
   form.desc = ''
   form.aliases = ''
-  formError.value = null
-  formErrors.value = {}
+  form.extensionsText = '{}'
+  resetFormErrors()
   modalOpen.value = true
 }
 
@@ -75,25 +74,38 @@ async function openEdit(vendor: Vendor) {
     form.name = response.data.name
     form.desc = response.data.desc ?? ''
     form.aliases = response.data.aliases.join(', ')
-    formError.value = null
-    formErrors.value = {}
+    form.extensionsText = prettyJson(response.data.extensions)
+    resetFormErrors()
     modalOpen.value = true
   } catch (err) {
     toast.error(apiErrorText(err))
   }
 }
 
-async function submit() {
-  if (submitting.value) return
-  submitting.value = true
-  formError.value = null
-  formErrors.value = {}
+function parseExtensions(): Record<string, unknown> | null {
   try {
+    const parsed: unknown = JSON.parse(form.extensionsText.trim() || '{}')
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      formError.value = 'extensions 必须是 JSON 对象'
+      return null
+    }
+    return parsed as Record<string, unknown>
+  } catch (err) {
+    formError.value = `extensions JSON 解析失败：${err instanceof Error ? err.message : String(err)}`
+    return null
+  }
+}
+
+async function submit() {
+  const extensions = parseExtensions()
+  if (!extensions) return
+  await run(async () => {
     if (editing.value) {
       const payload: PatchVendorPayload = {
         name: form.name.trim(),
         aliases: splitList(form.aliases),
         desc: form.desc.trim() || null,
+        extensions,
       }
       await api.vendors.patch(editing.value.vendor_id, payload, etag.value)
     } else {
@@ -102,18 +114,14 @@ async function submit() {
         name: form.name.trim(),
         aliases: splitList(form.aliases),
         desc: form.desc.trim() || undefined,
+        extensions,
       }
       await api.vendors.create(payload)
     }
     toast.success(editing.value ? '厂商已保存' : '厂商已创建')
     modalOpen.value = false
     await Promise.all([load(), catalog.loadVendors(true)])
-  } catch (err) {
-    formErrors.value = fieldErrorMap(err)
-    formError.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 watch(query, () => {
@@ -195,6 +203,11 @@ onUnmounted(() => window.clearTimeout(debounceTimer))
       <div class="field span-2">
         <label class="field-label" for="vendor-aliases">别名</label>
         <input id="vendor-aliases" v-model="form.aliases" class="input" placeholder="逗号分隔，如 ACME, ACME 电气" />
+      </div>
+      <div class="field span-2">
+        <label class="field-label" for="vendor-extensions">extensions（x_* JSON 对象）</label>
+        <textarea id="vendor-extensions" v-model="form.extensionsText" class="textarea" style="min-height: 90px" spellcheck="false" />
+        <div class="field-hint">键必须以 x_ 开头，例如 {"x_region":"cn"}。</div>
       </div>
     </form>
     <template #footer>

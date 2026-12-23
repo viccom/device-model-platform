@@ -2,13 +2,14 @@
 import { computed, reactive, ref, watch } from 'vue'
 import BaseModal from './BaseModal.vue'
 import IdentifierRows from './IdentifierRows.vue'
+import { useFormSubmit } from '@/composables/useFormSubmit'
 import { api } from '@/api'
 import type { CreateModelPayload, PatchModelPayload } from '@/api'
 import type { DeviceModel, ModelIdentifier } from '@/api/types'
 import { useCatalogStore } from '@/stores/catalog'
 import { useToastStore } from '@/stores/toast'
-import { apiErrorText, fieldErrorMap } from '@/utils/errors'
-import { splitList } from '@/utils/format'
+import { prettyJson, splitList } from '@/utils/format'
+import { apiErrorText } from '@/utils/errors'
 
 const props = defineProps<{ open: boolean; model?: DeviceModel | null }>()
 const emit = defineEmits<{ close: []; saved: [model: DeviceModel] }>()
@@ -25,14 +26,13 @@ const form = reactive({
   desc: '',
   aliases: '',
   oem_equivalents: '',
+  extensionsText: '{}',
   status: 'active' as 'active' | 'deprecated',
 })
 const identifiers = ref<ModelIdentifier[]>([])
 const etag = ref<string | null>(null)
 const loading = ref(false)
-const submitting = ref(false)
-const error = ref<string | null>(null)
-const errors = ref<Record<string, string>>({})
+const { submitting, error, errors, reset: resetFormErrors, run } = useFormSubmit()
 
 const editing = computed(() => Boolean(props.model))
 const title = computed(() => (editing.value ? `编辑型号 · ${props.model?.model_code}` : '新建型号'))
@@ -46,6 +46,7 @@ function fill(model: DeviceModel) {
   form.desc = model.desc ?? ''
   form.aliases = model.aliases.join(', ')
   form.oem_equivalents = model.oem_equivalents.join(', ')
+  form.extensionsText = prettyJson(model.extensions)
   form.status = model.status
   identifiers.value = model.identifiers.map((item) => ({ ...item }))
 }
@@ -59,11 +60,11 @@ function reset() {
   form.desc = ''
   form.aliases = ''
   form.oem_equivalents = ''
+  form.extensionsText = '{}'
   form.status = 'active'
   identifiers.value = []
   etag.value = null
-  error.value = null
-  errors.value = {}
+  resetFormErrors()
   if (props.model) fill(props.model)
 }
 
@@ -98,12 +99,25 @@ function cleanedIdentifiers(): ModelIdentifier[] {
     }))
 }
 
-async function submit() {
-  if (submitting.value || loading.value) return
-  submitting.value = true
-  error.value = null
-  errors.value = {}
+function parseExtensions(): Record<string, unknown> | null {
   try {
+    const parsed: unknown = JSON.parse(form.extensionsText.trim() || '{}')
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      error.value = 'extensions 必须是 JSON 对象'
+      return null
+    }
+    return parsed as Record<string, unknown>
+  } catch (err) {
+    error.value = `extensions JSON 解析失败：${err instanceof Error ? err.message : String(err)}`
+    return null
+  }
+}
+
+async function submit() {
+  if (loading.value) return
+  const extensions = parseExtensions()
+  if (!extensions) return
+  await run(async () => {
     let saved: DeviceModel
     if (props.model) {
       const payload: PatchModelPayload = {
@@ -116,6 +130,7 @@ async function submit() {
         aliases: splitList(form.aliases),
         oem_equivalents: splitList(form.oem_equivalents),
         status: form.status,
+        extensions,
       }
       const response = await api.models.patch(props.model.model_code, payload, etag.value)
       saved = response.data
@@ -130,6 +145,7 @@ async function submit() {
         identifiers: cleanedIdentifiers(),
         aliases: splitList(form.aliases),
         oem_equivalents: splitList(form.oem_equivalents),
+        extensions,
       }
       const response = await api.models.create(payload)
       saved = response.data
@@ -138,12 +154,7 @@ async function submit() {
     toast.success(editing.value ? '型号已保存' : '型号已创建')
     emit('saved', saved)
     emit('close')
-  } catch (err) {
-    errors.value = fieldErrorMap(err)
-    error.value = apiErrorText(err)
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 watch(
@@ -151,6 +162,7 @@ watch(
   (open) => {
     if (open) void init()
   },
+  { immediate: true },
 )
 </script>
 
@@ -229,6 +241,11 @@ watch(
       <div class="field">
         <label class="field-label" for="model-oem">OEM 等价</label>
         <input id="model-oem" v-model="form.oem_equivalents" class="input mono" placeholder="逗号分隔的 model_code" />
+      </div>
+      <div class="field span-2">
+        <label class="field-label" for="model-extensions">extensions（x_* JSON 对象）</label>
+        <textarea id="model-extensions" v-model="form.extensionsText" class="textarea" style="min-height: 90px" spellcheck="false" />
+        <div class="field-hint">键必须以 x_ 开头，例如 {"x_scale":0.1}。</div>
       </div>
       <div class="field span-2">
         <div class="field-label">候选键（identifiers）</div>

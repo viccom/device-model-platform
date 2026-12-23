@@ -10,6 +10,7 @@ import type { AuditRecord } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorText } from '@/utils/errors'
 import { formatTime } from '@/utils/format'
+import { fetchPageWithBackoff } from '@/utils/pagination'
 
 const auth = useAuthStore()
 
@@ -46,16 +47,24 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const response = await api.audit.list({
-      entity_type: filters.entity_type.trim() || undefined,
-      entity_id: filters.entity_id.trim() || undefined,
-      action: filters.action.trim() || undefined,
-      limit: limit.value,
-      offset: offset.value,
-    })
+    const page = await fetchPageWithBackoff(
+      async (offset) =>
+        (
+          await api.audit.list({
+            entity_type: filters.entity_type.trim() || undefined,
+            entity_id: filters.entity_id.trim() || undefined,
+            action: filters.action.trim() || undefined,
+            limit: limit.value,
+            offset,
+          })
+        ).data,
+      offset.value,
+      limit.value,
+    )
     if (seq !== requestSeq) return
-    records.value = response.data.items
-    limit.value = response.data.limit
+    records.value = page.items
+    limit.value = page.limit
+    offset.value = page.offset
   } catch (err) {
     if (seq !== requestSeq) return
     error.value = apiErrorText(err)

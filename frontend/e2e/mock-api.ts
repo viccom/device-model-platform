@@ -182,6 +182,23 @@ export async function installMockApi(page: Page, role: 'viewer' | 'editor' | 'ad
     if (path === '/api/v1/vendors' && method === 'GET') {
       return ok(route, { items: [vendor], limit: 200, offset: 0 })
     }
+    if (path === '/api/v1/vendors' && method === 'POST') {
+      const body = request.postDataJSON() as { vendor_id: string; name: string }
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        headers: { ETag: '"1"' },
+        body: JSON.stringify({
+          vendor_id: body.vendor_id,
+          name: body.name,
+          aliases: [],
+          desc: null,
+          extensions: {},
+          created_at: now,
+          updated_at: now,
+        }),
+      })
+    }
     if (path === '/api/v1/categories' && method === 'GET') {
       return ok(route, { items: [category] })
     }
@@ -212,6 +229,35 @@ export async function installMockApi(page: Page, role: 'viewer' | 'editor' | 'ad
     }
     if (path === '/api/v1/documents' && method === 'GET') {
       return ok(route, { items: [], limit: 50, offset: 0 })
+    }
+    if (path === '/api/v1/documents' && method === 'POST') {
+      const body = request.postDataJSON() as {
+        owner_type: string
+        owner_id: string
+        doc_type: string
+        title: string
+        uri: string
+      }
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        headers: { ETag: '"1"' },
+        body: JSON.stringify({
+          doc_id: 'doc-e2e-1',
+          owner_type: body.owner_type,
+          owner_id: body.owner_id,
+          doc_type: body.doc_type,
+          title: body.title,
+          version: null,
+          lang: null,
+          uri: body.uri,
+          checksum: null,
+          notes: null,
+          edit_version: 1,
+          created_at: now,
+          updated_at: now,
+        }),
+      })
     }
     if (path === '/api/v1/audit' && method === 'GET') {
       return ok(route, {

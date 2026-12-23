@@ -93,4 +93,16 @@ describe('UsersView', () => {
     expect(disable!.attributes('disabled')).toBeDefined()
     expect(disable!.attributes('title')).toBe('不能禁用当前登录用户')
   })
+
+  it('does not allow an admin to change their own role', async () => {
+    vi.mocked(api.users.list).mockResolvedValue({ data: { items: [selfUser] }, etag: null })
+    const wrapper = await mountView('admin', 'admin1')
+
+    await wrapper.findAll('button').find((button) => button.text().trim() === '编辑')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('#user-role').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('不能修改当前登录用户的角色')
+    expect(api.users.patch).not.toHaveBeenCalled()
+  })
 })

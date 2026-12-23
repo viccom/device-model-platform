@@ -13,7 +13,7 @@ export default defineConfig({
   },
   server: {
     port: 5275,
-    host: true,
+    host: '127.0.0.1',
     proxy: {
       '/api': { target: apiTarget, changeOrigin: true },
       '/healthz': { target: apiTarget, changeOrigin: true },

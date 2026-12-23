@@ -17,7 +17,7 @@ const router = createRouter({
     { path: '/documents', name: 'documents', component: () => import('@/views/DocumentsView.vue'), meta: { title: '资料' } },
     { path: '/users', name: 'users', component: () => import('@/views/UsersView.vue'), meta: { title: '用户与权限' } },
     { path: '/audit', name: 'audit', component: () => import('@/views/AuditView.vue'), meta: { title: '审计' } },
-    { path: '/:pathMatch(.*)*', redirect: '/overview' },
+    { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { title: '页面不存在' } },
   ],
 })
 
@@ -32,11 +32,16 @@ router.beforeEach(async (to) => {
   }
   if (!auth.me) {
     await auth.bootstrap()
-    if (!auth.isAuthenticated) {
-      return { path: '/login', query: { redirect: to.fullPath } }
+    if (!auth.me) {
+      return { path: '/login', query: { redirect: to.fullPath, reason: 'bootstrap' } }
     }
   }
   return true
+})
+
+router.afterEach((to) => {
+  const title = String(to.meta.title ?? '管理台')
+  document.title = `${title} · Device Model Platform`
 })
 
 export default router

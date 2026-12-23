@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import { setUnauthorizedHandler } from './api/client'
 import { useAuthStore } from './stores/auth'
+import { applyStoredTheme } from './utils/theme'
 import './styles.css'
 
 const app = createApp(App)
@@ -19,4 +20,5 @@ setUnauthorizedHandler(() => {
   }
 })
 
+applyStoredTheme()
 void router.isReady().then(() => app.mount('#app'))

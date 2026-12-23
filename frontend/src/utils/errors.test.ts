@@ -34,4 +34,14 @@ describe('API error helpers', () => {
 
     expect(apiErrorText(error)).toContain('无法连接平台服务')
   })
+
+  it('translates known backend state messages to Chinese', () => {
+    const error = new ApiError(409, 'immutable', 'only draft versions can be edited')
+    expect(apiErrorText(error)).toBe('当前状态不可修改：只有草稿版本可以编辑')
+  })
+
+  it('keeps unknown backend messages verbatim', () => {
+    const error = new ApiError(409, 'conflict', 'unique constraint violated')
+    expect(apiErrorText(error)).toBe('冲突：unique constraint violated')
+  })
 })

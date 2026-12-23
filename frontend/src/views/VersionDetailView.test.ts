@@ -19,6 +19,7 @@ vi.mock('@/api', () => ({
 }))
 
 import { api } from '@/api'
+import { ApiError } from '@/api/client'
 import type { ApiResponse } from '@/api/client'
 import type { DeviceModel, ModelVersion, Role } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
@@ -156,5 +157,36 @@ describe('VersionDetailView', () => {
 
     expect(api.versions.patch).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('content JSON 解析失败')
+  })
+
+  it('explains stale ETag failures and offers a retry path', async () => {
+    vi.mocked(api.versions.patch).mockRejectedValue(
+      new ApiError(412, 'precondition_failed', 'if-match mismatch'),
+    )
+    const { wrapper } = await mountView('editor')
+
+    await buttonByText(wrapper, '编辑草稿').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '保存草稿').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('内容已被其他人修改，请刷新后重试')
+  })
+
+  it('lists backend validation detail paths instead of hiding them', async () => {
+    vi.mocked(api.versions.patch).mockRejectedValue(
+      new ApiError(400, 'validation_failed', 'request validation failed', [
+        { path: 'tags/0/addr_template', message: 'unsupported address template' },
+      ]),
+    )
+    const { wrapper } = await mountView('editor')
+
+    await buttonByText(wrapper, '编辑草稿').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '保存草稿').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('tags/0/addr_template')
+    expect(wrapper.text()).toContain('unsupported address template')
   })
 })

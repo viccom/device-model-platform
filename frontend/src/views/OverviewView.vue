@@ -20,14 +20,18 @@ const toast = useToastStore()
 
 const loading = ref(true)
 const error = ref<string | null>(null)
-const health = reactive({ api: false, ready: false })
+const health = reactive<{ api: boolean | null; ready: boolean | null }>({ api: null, ready: null })
 const audits = ref<AuditRecord[]>([])
 const versions = ref<ModelVersion[]>([])
+const versionFailures = ref(0)
 const quickQuery = ref('')
 const quickLoading = ref(false)
+let loadSeq = 0
+const VERSION_SAMPLE_LIMIT = 200
 
-async function fetchVersionIndex(models: DeviceModel[]): Promise<ModelVersion[]> {
+async function fetchVersionIndex(models: DeviceModel[]): Promise<{ versions: ModelVersion[]; failed: number }> {
   const output: ModelVersion[] = []
+  let failed = 0
   let cursor = 0
   const workers = Array.from({ length: Math.min(6, models.length) }, async () => {
     while (cursor < models.length) {
@@ -37,17 +41,19 @@ async function fetchVersionIndex(models: DeviceModel[]): Promise<ModelVersion[]>
         const response = await api.versions.list(model.model_code)
         output.push(...response.data.items)
       } catch {
-        /* 总览聚合允许单个型号版本读取失败 */
+        failed += 1
       }
     }
   })
   await Promise.all(workers)
-  return output
+  return { versions: output, failed }
 }
 
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = null
+  versionFailures.value = 0
   try {
     await Promise.all([
       catalog.loadVendors(true),
@@ -58,22 +64,26 @@ async function load() {
     const [healthRes, readyRes, versionIndex, auditRes] = await Promise.all([
       api.health().catch(() => null),
       api.ready().catch(() => null),
-      fetchVersionIndex(catalog.models),
+      fetchVersionIndex(catalog.models.slice(0, VERSION_SAMPLE_LIMIT)),
       auth.can('admin') ? api.audit.list({ limit: 5 }).catch(() => null) : Promise.resolve(null),
     ])
+    if (seq !== loadSeq) return
     health.api = Boolean(healthRes)
     health.ready = Boolean(readyRes)
-    versions.value = versionIndex
+    versions.value = versionIndex.versions
+    versionFailures.value = versionIndex.failed
     audits.value = auditRes?.data.items ?? []
   } catch (err) {
+    if (seq !== loadSeq) return
     error.value = apiErrorText(err)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 const publishedCount = computed(() => versions.value.filter((version) => version.status === 'published').length)
 const draftCount = computed(() => versions.value.filter((version) => version.status === 'draft').length)
+const indexedModelCount = computed(() => Math.min(catalog.models.length, VERSION_SAMPLE_LIMIT))
 const defaultProjection = computed(() => {
   const projection = catalog.publishedProjections[0] ?? catalog.projections[0]
   return projection ? `${projection.name}@${projection.version}` : '—'
@@ -123,6 +133,10 @@ onMounted(() => void load())
     <AppIcon name="alert" :size="16" />{{ error }}
     <button class="btn btn-sm banner-action" @click="load">重试</button>
   </div>
+  <div v-if="versionFailures" class="banner warning" role="status">
+    <AppIcon name="alert" :size="16" />{{ versionFailures }} 个型号的版本读取失败，统计可能不完整。
+    <button class="btn btn-sm banner-action" @click="load">重试</button>
+  </div>
 
   <div v-if="loading" class="stat-grid" aria-label="正在加载总览">
     <div v-for="index in 4" :key="index" class="card stat-card">
@@ -140,7 +154,7 @@ onMounted(() => void load())
     <div class="card stat-card">
       <div class="stat-label"><AppIcon name="layers" :size="14" />已发布版本</div>
       <div class="stat-value">{{ publishedCount }}</div>
-      <div class="stat-foot">来自前 {{ catalog.models.length }} 个型号</div>
+      <div class="stat-foot">已索引 {{ indexedModelCount }} 个型号</div>
     </div>
     <div class="card stat-card">
       <div class="stat-label"><AppIcon name="file" :size="14" />待发布草稿</div>
@@ -185,12 +199,12 @@ onMounted(() => void load())
   <div class="card" style="margin-bottom: 16px">
     <div class="health-strip">
       <div class="health-item">
-        <span class="dot" :class="{ danger: !health.api }" />
-        API <strong>{{ health.api ? 'ok' : '不可用' }}</strong>
+        <span class="dot" :class="{ danger: health.api === false, warn: health.api === null }" />
+        API <strong>{{ health.api === null ? '检查中…' : health.api ? 'ok' : '不可用' }}</strong>
       </div>
       <div class="health-item">
-        <span class="dot" :class="{ danger: !health.ready }" />
-        数据库 <strong>{{ health.ready ? 'ready' : '未就绪' }}</strong>
+        <span class="dot" :class="{ danger: health.ready === false, warn: health.ready === null }" />
+        数据库 <strong>{{ health.ready === null ? '检查中…' : health.ready ? 'ready' : '未就绪' }}</strong>
       </div>
       <div class="health-item">
         <span class="dot" />
