@@ -17,9 +17,18 @@ use crate::store::user as store;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/me", get(me))
         .route("/users", get(list).post(create))
         .route("/users/{user_id}", axum::routing::patch(patch_one))
         .route("/users/{user_id}/token", axum::routing::post(rotate_token))
+}
+
+async fn me(Extension(authed): Extension<AuthedUser>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "user_id": authed.user_id,
+        "display_name": authed.display_name,
+        "role": authed.role,
+    }))
 }
 
 async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {

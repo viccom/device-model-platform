@@ -205,3 +205,27 @@ async fn audit_records_authenticated_user_id() {
         }
     }
 }
+
+#[tokio::test]
+async fn me_returns_authenticated_identity_and_role() {
+    let app = TestApp::new().await;
+
+    let (status, body) = app
+        .request(Method::GET, "/api/v1/me", None, Some(TOKEN))
+        .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["user_id"], "bootstrap");
+    assert_eq!(body["role"], "admin");
+    assert!(body["display_name"]
+        .as_str()
+        .is_some_and(|value| !value.is_empty()));
+
+    let viewer = create_user(&app, "viewer1", "viewer").await;
+    let (status, body) = app
+        .request(Method::GET, "/api/v1/me", None, Some(&viewer))
+        .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["user_id"], "viewer1");
+    assert_eq!(body["role"], "viewer");
+    assert_eq!(body["display_name"], "viewer1");
+}

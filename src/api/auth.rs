@@ -14,6 +14,7 @@ use crate::store;
 #[derive(Debug, Clone)]
 pub struct AuthedUser {
     pub user_id: String,
+    pub display_name: String,
     pub role: Role,
 }
 
@@ -41,6 +42,7 @@ async fn authenticate(state: &AppState, token: &str) -> Result<AuthedUser, AppEr
     if constant_time_eq(token.as_bytes(), state.config.auth.token.as_bytes()) {
         return Ok(AuthedUser {
             user_id: BOOTSTRAP_USER_ID.to_string(),
+            display_name: "Bootstrap Admin".to_string(),
             role: Role::Admin,
         });
     }
@@ -50,6 +52,7 @@ async fn authenticate(state: &AppState, token: &str) -> Result<AuthedUser, AppEr
         .ok_or(AppError::Unauthorized)?;
     Ok(AuthedUser {
         user_id: user.user_id,
+        display_name: user.display_name,
         role: user.role,
     })
 }
