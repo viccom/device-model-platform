@@ -173,6 +173,28 @@ async fn vendor_model_no_exact_candidate_respects_vendor_filter() {
 }
 
 #[tokio::test]
+async fn search_model_no_normalizes_separators() {
+    let app = TestApp::new().await;
+    create_base(&app).await;
+    create_model(&app, "acme-dtz341", "DTZ-341", serde_json::json!({})).await;
+
+    for (query, encoded) in [
+        ("DTZ 341", "DTZ%20341"),
+        ("dtz_341", "dtz_341"),
+        ("DTZ-341", "DTZ-341"),
+    ] {
+        let (status, body) = app.get(&format!("/api/v1/search?q={encoded}")).await;
+        assert_eq!(status, StatusCode::OK, "query {query:?}: {body}");
+        assert_eq!(body["status"], "unique", "query {query:?}");
+        assert_eq!(
+            body["candidates"][0]["matched_on"], "model_no",
+            "query {query:?} must match model_no, not the fuzzy fallback"
+        );
+        assert_eq!(body["candidates"][0]["score"], 0.96);
+    }
+}
+
+#[tokio::test]
 async fn model_list_batches_child_rows_by_model_code() {
     let app = TestApp::new().await;
     app.post("/api/v1/vendors", vendor_payload()).await;

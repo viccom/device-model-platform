@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::domain::search::{MatchedOn, SearchCandidate, SearchResponse};
-use crate::domain::{like_contains, normalize_key, ModelStatus};
+use crate::domain::{compact_key, like_contains, normalize_key, ModelStatus};
 use crate::error::AppError;
 use crate::store::{compact_sql, db_fetch_all, version, Db};
 
@@ -59,7 +59,7 @@ pub async fn search(
     if normalized.is_empty() {
         return Err(AppError::validation("q", "query must not be empty"));
     }
-    let raw_query = query.trim();
+    let compact_query = compact_key(query);
     let mut candidates = BTreeMap::new();
 
     let sql = format!("{SELECT} WHERE m.model_code = $1{FILTERS}");
@@ -67,8 +67,9 @@ pub async fn search(
         db_fetch_all!(db, &sql, normalized.as_str(), vendor_id, category_id)?;
     add_rows(&mut candidates, rows, MatchedOn::ModelCode, 1.0)?;
 
-    let sql = format!("{SELECT} WHERE LOWER(m.model_no) = LOWER($1){FILTERS}");
-    let rows: Vec<SearchRow> = db_fetch_all!(db, &sql, raw_query, vendor_id, category_id)?;
+    let sql = format!("{SELECT} WHERE {} = $1{FILTERS}", compact_sql("m.model_no"));
+    let rows: Vec<SearchRow> =
+        db_fetch_all!(db, &sql, compact_query.as_str(), vendor_id, category_id)?;
     add_rows(&mut candidates, rows, MatchedOn::ModelNo, 0.96)?;
 
     let sql = format!(
