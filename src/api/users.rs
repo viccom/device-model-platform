@@ -1,8 +1,8 @@
 //! 用户与 RBAC 管理 API（admin-only，由鉴权中间件按路径强制）。
 
 use axum::extract::{Extension, Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 
@@ -10,6 +10,7 @@ use crate::api::auth::{generate_token, token_hash, AuthedUser};
 use crate::api::dto::{
     CreateUserRequest, CreateUserResponse, PatchUserRequest, RotateTokenResponse, UserResponse,
 };
+use crate::api::precondition::{check_if_match, parse_if_match, with_etag};
 use crate::api::{ApiJson, AppState};
 use crate::domain::{now_secs, User};
 use crate::error::AppError;
@@ -50,6 +51,7 @@ async fn create(
         role: payload.role,
         token_hash: token_hash(&token),
         disabled: false,
+        edit_version: 1,
         created_at: now,
         updated_at: now,
     };
@@ -59,18 +61,21 @@ async fn create(
         user: UserResponse::from(&user),
         token,
     };
-    Ok((StatusCode::CREATED, Json(body)).into_response())
+    with_etag(StatusCode::CREATED, body, 1)
 }
 
 async fn patch_one(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
+    headers: HeaderMap,
     Extension(authed): Extension<AuthedUser>,
     ApiJson(payload): ApiJson<PatchUserRequest>,
-) -> Result<Json<UserResponse>, AppError> {
+) -> Result<Response, AppError> {
     let mut user = store::get(&state.db, &user_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    let precondition = parse_if_match(&headers)?;
+    check_if_match(&precondition, user.edit_version)?;
     if let Some(display_name) = payload.display_name {
         user.display_name = display_name;
     }
@@ -94,8 +99,11 @@ async fn patch_one(
     }
     user.updated_at = now_secs();
     user.validate()?;
-    store::update(&state.db, &user, &authed.user_id).await?;
-    Ok(Json(UserResponse::from(&user)))
+    let new_version = store::update(&state.db, &user, user.edit_version, &authed.user_id)
+        .await?
+        .ok_or(AppError::PreconditionFailed)?;
+    user.edit_version = new_version;
+    with_etag(StatusCode::OK, UserResponse::from(&user), new_version)
 }
 
 async fn rotate_token(

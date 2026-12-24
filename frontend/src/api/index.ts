@@ -302,8 +302,8 @@ export const api = {
   users: {
     list: () => http.get<{ items: User[] }>('/api/v1/users'),
     create: (payload: CreateUserPayload) => http.post<CreateUserResponse>('/api/v1/users', payload),
-    patch: (userId: string, payload: PatchUserPayload) =>
-      http.patch<User>(`/api/v1/users/${segment(userId)}`, payload, null),
+    patch: (userId: string, payload: PatchUserPayload, etag: string | null) =>
+      http.patch<User>(`/api/v1/users/${segment(userId)}`, payload, etag),
     rotateToken: (userId: string) =>
       http.post<RotateTokenResponse>(`/api/v1/users/${segment(userId)}/token`, {}),
   },

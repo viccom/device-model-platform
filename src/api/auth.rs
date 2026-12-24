@@ -66,22 +66,34 @@ fn authorize(user: &AuthedUser, method: &Method, path: &str) -> Result<(), AppEr
 }
 
 fn required_role(method: &Method, path: &str) -> Role {
+    let path = path.strip_prefix("/api/v1").unwrap_or(path);
     if path == "/users"
         || path.starts_with("/users/")
-        || path == "/api/v1/users"
-        || path.starts_with("/api/v1/users/")
         || path == "/audit"
         || path.starts_with("/audit/")
-        || path == "/api/v1/audit"
-        || path.starts_with("/api/v1/audit/")
     {
         Role::Admin
     } else if method == Method::GET || method == Method::HEAD {
         Role::Viewer
-    } else if path.ends_with("/publish") || path.ends_with("/retire") {
+    } else if is_governance_action(path) {
         Role::Admin
     } else {
         Role::Editor
+    }
+}
+
+/// 发布/退役是治理动作，只匹配已知的资源形态；不能用路径后缀判定，
+/// 否则 id 恰好叫 `publish` / `retire` 的普通资源会被误拒。
+fn is_governance_action(path: &str) -> bool {
+    let segments: Vec<&str> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    match segments.as_slice() {
+        ["models", _, "versions", _, action] => matches!(*action, "publish" | "retire"),
+        ["models", _, "business-profiles", _, action] => *action == "publish",
+        ["projections", _, _, action] => *action == "publish",
+        _ => false,
     }
 }
 
@@ -164,5 +176,36 @@ mod tests {
             Role::Admin
         );
         assert_eq!(required_role(&Method::GET, "/api/v1/users"), Role::Admin);
+    }
+
+    #[test]
+    fn governance_actions_are_matched_by_resource_shape() {
+        for path in [
+            "/api/v1/models/m/versions/1/publish",
+            "/api/v1/models/m/versions/1/retire",
+            "/api/v1/models/m/business-profiles/p/publish",
+            "/api/v1/projections/rs-iot-edge/3/publish",
+        ] {
+            assert_eq!(
+                required_role(&Method::POST, path),
+                Role::Admin,
+                "{path} must require admin"
+            );
+        }
+    }
+
+    #[test]
+    fn regular_resources_named_publish_or_retire_are_plain_edits() {
+        for path in [
+            "/api/v1/vendors/publish",
+            "/api/v1/vendors/retire",
+            "/api/v1/categories/publish",
+        ] {
+            assert_eq!(
+                required_role(&Method::PATCH, path),
+                Role::Editor,
+                "{path} must not be treated as a governance action"
+            );
+        }
     }
 }

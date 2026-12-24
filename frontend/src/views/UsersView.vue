@@ -91,7 +91,7 @@ async function submitUser() {
       await api.users.patch(editingUser.value.user_id, {
         display_name: form.display_name.trim(),
         role: form.role,
-      })
+      }, `"${editingUser.value.edit_version}"`)
       toast.success('用户已保存')
       userModalOpen.value = false
       await load()
@@ -145,7 +145,7 @@ async function toggleDisabled(user: User) {
   })
   if (!confirmed) return
   try {
-    await api.users.patch(user.user_id, { disabled: disabling })
+    await api.users.patch(user.user_id, { disabled: disabling }, `"${user.edit_version}"`)
     toast.success(disabling ? '用户已禁用' : '用户已启用')
     await load()
   } catch (err) {

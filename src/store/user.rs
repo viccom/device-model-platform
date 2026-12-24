@@ -1,9 +1,9 @@
 use crate::domain::{now_secs, Role, User};
 use crate::error::AppError;
-use crate::store::{audit, db_fetch_all, db_fetch_optional, tx_execute, Db};
+use crate::store::{audit, db_fetch_all, db_fetch_optional, tx_execute, tx_fetch_optional, Db};
 
 const SELECT: &str =
-    "SELECT user_id, display_name, role, token_hash, disabled, created_at, updated_at FROM users";
+    "SELECT user_id, display_name, role, token_hash, disabled, edit_version, created_at, updated_at FROM users";
 
 #[derive(sqlx::FromRow)]
 struct UserRow {
@@ -12,6 +12,7 @@ struct UserRow {
     role: String,
     token_hash: String,
     disabled: bool,
+    edit_version: i64,
     created_at: i64,
     updated_at: i64,
 }
@@ -25,6 +26,7 @@ fn from_row(row: UserRow) -> Result<User, AppError> {
         role,
         token_hash: row.token_hash,
         disabled: row.disabled,
+        edit_version: row.edit_version,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })
@@ -34,12 +36,13 @@ pub async fn create(db: &Db, user: &User, actor: &str) -> Result<(), AppError> {
     let mut tx = db.begin_write().await?;
     tx_execute!(
         &mut tx,
-        "INSERT INTO users (user_id, display_name, role, token_hash, disabled, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO users (user_id, display_name, role, token_hash, disabled, edit_version, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         user.user_id.as_str(),
         user.display_name.as_str(),
         user.role.as_str(),
         user.token_hash.as_str(),
         user.disabled,
+        user.edit_version,
         user.created_at,
         user.updated_at
     )?;
@@ -75,20 +78,36 @@ pub async fn find_by_token_hash(db: &Db, token_hash: &str) -> Result<Option<User
         .transpose()
 }
 
-pub async fn update(db: &Db, user: &User, actor: &str) -> Result<(), AppError> {
+/// 更新用户元数据；`expected_version` 必须匹配当前 `edit_version`。
+pub async fn update(
+    db: &Db,
+    user: &User,
+    expected_version: i64,
+    actor: &str,
+) -> Result<Option<i64>, AppError> {
     let mut tx = db.begin_write().await?;
+    let sql = format!("{SELECT} WHERE user_id = $1");
+    let current: Option<UserRow> = tx_fetch_optional!(&mut tx, &sql, user.user_id.as_str())?;
+    let Some(current) = current else {
+        return Err(AppError::NotFound);
+    };
+    if current.edit_version != expected_version {
+        return Err(AppError::PreconditionFailed);
+    }
     let rows = tx_execute!(
         &mut tx,
-        "UPDATE users SET display_name = $2, role = $3, disabled = $4, updated_at = $5 WHERE user_id = $1",
+        "UPDATE users SET display_name = $2, role = $3, disabled = $4, updated_at = $5, edit_version = edit_version + 1 WHERE user_id = $1 AND edit_version = $6",
         user.user_id.as_str(),
         user.display_name.as_str(),
         user.role.as_str(),
         user.disabled,
-        user.updated_at
+        user.updated_at,
+        expected_version
     )?;
     if rows == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::PreconditionFailed);
     }
+    let new_version = expected_version + 1;
     audit::log_tx(
         &mut tx,
         actor,
@@ -98,10 +117,12 @@ pub async fn update(db: &Db, user: &User, actor: &str) -> Result<(), AppError> {
         serde_json::json!({
             "role": user.role.as_str(),
             "disabled": user.disabled,
+            "edit_version": new_version,
         }),
     )
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    Ok(Some(new_version))
 }
 
 pub async fn update_token(

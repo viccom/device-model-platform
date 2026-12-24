@@ -596,6 +596,7 @@ pub struct UserResponse {
     pub display_name: String,
     pub role: Role,
     pub disabled: bool,
+    pub edit_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -607,6 +608,7 @@ impl From<&User> for UserResponse {
             display_name: user.display_name.clone(),
             role: user.role,
             disabled: user.disabled,
+            edit_version: user.edit_version,
             created_at: user.created_at,
             updated_at: user.updated_at,
         }

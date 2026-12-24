@@ -23,6 +23,7 @@ const selfUser: User = {
   display_name: '管理员',
   role: 'admin',
   disabled: false,
+  edit_version: 1,
   created_at: 1,
   updated_at: 1,
 }
@@ -58,6 +59,7 @@ describe('UsersView', () => {
         display_name: '看板账号',
         role: 'viewer',
         disabled: false,
+        edit_version: 1,
         created_at: 1,
         updated_at: 1,
         token: 'dmp_one_time_secret',

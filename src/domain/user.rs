@@ -44,14 +44,24 @@ pub struct User {
     pub role: Role,
     pub token_hash: String,
     pub disabled: bool,
+    /// 乐观锁版本；PATCH 必须携带匹配的 `If-Match`。
+    #[serde(default = "default_edit_version")]
+    pub edit_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+fn default_edit_version() -> i64 {
+    1
 }
 
 impl User {
     pub fn validate(&self) -> Result<(), AppError> {
         validate_slug("user_id", &self.user_id)?;
         validate_name("display_name", &self.display_name, 128)?;
+        if self.edit_version < 1 {
+            return Err(AppError::validation("edit_version", "must be >= 1"));
+        }
         if self.created_at < 0 || self.updated_at < 0 {
             return Err(AppError::validation(
                 "timestamps",

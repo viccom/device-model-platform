@@ -213,6 +213,7 @@ export interface User {
   display_name: string
   role: Role
   disabled: boolean
+  edit_version: number
   created_at: number
   updated_at: number
 }

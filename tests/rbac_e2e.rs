@@ -1,5 +1,6 @@
 mod common;
 
+use axum::http::header::ETAG;
 use axum::http::{Method, StatusCode};
 use common::{TestApp, TOKEN};
 use serde_json::json;
@@ -120,6 +121,40 @@ async fn editor_can_write_drafts_but_cannot_publish() {
 }
 
 #[tokio::test]
+async fn editor_can_edit_resources_named_publish_or_retire() {
+    let app = TestApp::new().await;
+    let editor = create_user(&app, "editor1", "editor").await;
+
+    for vendor_id in ["publish", "retire"] {
+        let (status, body) = app
+            .request(
+                Method::POST,
+                "/api/v1/vendors",
+                Some(json!({"vendor_id": vendor_id, "name": vendor_id})),
+                Some(&editor),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "body: {body}");
+
+        let response = app
+            .request_full(
+                Method::PATCH,
+                &format!("/api/v1/vendors/{vendor_id}"),
+                Some(json!({"name": format!("{vendor_id}-renamed")})),
+                Some(&editor),
+                Some("\"1\""),
+            )
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::OK,
+            "a vendor id must not be treated as a governance action: {}",
+            response.body
+        );
+    }
+}
+
+#[tokio::test]
 async fn admin_can_publish() {
     let app = TestApp::new().await;
     let (status, _) = app
@@ -165,15 +200,21 @@ async fn user_cannot_disable_self() {
     let app = TestApp::new().await;
     let admin = create_user(&app, "admin2", "admin").await;
 
-    let (status, body) = app
-        .request(
+    let response = app
+        .request_full(
             Method::PATCH,
             "/api/v1/users/admin2",
             Some(json!({"disabled": true})),
             Some(&admin),
+            Some("\"1\""),
         )
         .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {body}");
+    assert_eq!(
+        response.status,
+        StatusCode::BAD_REQUEST,
+        "body: {}",
+        response.body
+    );
 }
 
 #[tokio::test]
@@ -181,15 +222,62 @@ async fn user_cannot_change_own_role() {
     let app = TestApp::new().await;
     let admin = create_user(&app, "admin2", "admin").await;
 
-    let (status, body) = app
-        .request(
+    let response = app
+        .request_full(
             Method::PATCH,
             "/api/v1/users/admin2",
             Some(json!({"role": "viewer"})),
             Some(&admin),
+            Some("\"1\""),
         )
         .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {body}");
+    assert_eq!(
+        response.status,
+        StatusCode::BAD_REQUEST,
+        "body: {}",
+        response.body
+    );
+}
+
+#[tokio::test]
+async fn user_patch_requires_matching_if_match() {
+    let app = TestApp::new().await;
+    create_user(&app, "editor1", "editor").await;
+
+    let missing = app
+        .request(
+            Method::PATCH,
+            "/api/v1/users/editor1",
+            Some(json!({"display_name": "No ETag"})),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(missing.0, StatusCode::PRECONDITION_FAILED);
+
+    let updated = app
+        .request_full(
+            Method::PATCH,
+            "/api/v1/users/editor1",
+            Some(json!({"display_name": "Editor One"})),
+            Some(TOKEN),
+            Some("\"1\""),
+        )
+        .await;
+    assert_eq!(updated.status, StatusCode::OK, "body: {}", updated.body);
+    assert_eq!(updated.body["display_name"], "Editor One");
+    assert_eq!(updated.body["edit_version"], 2);
+    assert_eq!(updated.headers.get(ETAG).expect("etag"), "\"2\"");
+
+    let stale = app
+        .request_full(
+            Method::PATCH,
+            "/api/v1/users/editor1",
+            Some(json!({"display_name": "Stale"})),
+            Some(TOKEN),
+            Some("\"1\""),
+        )
+        .await;
+    assert_eq!(stale.status, StatusCode::PRECONDITION_FAILED);
 }
 
 #[tokio::test]
