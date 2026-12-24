@@ -291,6 +291,52 @@ async fn publish_rejects_non_numeric_namespaced_opcua_nodeid() {
 }
 
 #[tokio::test]
+async fn publish_rejects_address_family_without_matching_profile() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+
+    let cases = [
+        (
+            "holding:100:f32",
+            serde_json::json!({"profile_id": "ua", "protocol": "opcua", "transport": "tcp"}),
+            1,
+        ),
+        (
+            "ns=2;s=Points/ua",
+            serde_json::json!({"profile_id": "mb", "protocol": "modbus-tcp", "transport": "tcp"}),
+            2,
+        ),
+    ];
+    for (addr_template, profile, revision) in cases {
+        let (status, _) = app
+            .post(
+                "/api/v1/models/acme-dtz341/versions",
+                serde_json::json!({
+                    "content": {
+                        "params": [],
+                        "tags": [{"name": "t", "data_type": "f32", "addr_template": addr_template}],
+                        "comm_profiles": [profile]
+                    }
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, rejected) = app
+            .post(
+                &format!("/api/v1/models/acme-dtz341/versions/{revision}/publish"),
+                serde_json::json!({}),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "address {addr_template:?} must require its protocol profile: {rejected}"
+        );
+        assert_eq!(rejected["error"]["code"], "validation_failed");
+    }
+}
+
+#[tokio::test]
 async fn projection_bundle_is_deterministic_golden() {
     let app = TestApp::new().await;
     setup(&app).await;
@@ -766,6 +812,83 @@ async fn bundle_respects_retired_versions_and_model_filters() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(rejected["error"]["code"], "immutable");
+}
+
+#[tokio::test]
+async fn bundle_keeps_deprecated_models_by_default() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let mut second = common::model_payload("acme-dtz342", "DTZ342");
+    second["identifiers"] = serde_json::json!([]);
+    let (status, body) = app.post("/api/v1/models", second).await;
+    assert_eq!(status, StatusCode::CREATED, "body: {body}");
+
+    for code in ["acme-dtz341", "acme-dtz342"] {
+        let (status, _) = app
+            .post(
+                &format!("/api/v1/models/{code}/versions"),
+                serde_json::json!({"content": content_payload()}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, _) = app
+            .post(
+                &format!("/api/v1/models/{code}/versions/1/publish"),
+                serde_json::json!({}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, _) = app
+        .post(
+            "/api/v1/projections",
+            serde_json::json!({"name": "rs-iot-edge", "version": 1, "output_schema": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/projections/rs-iot-edge/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let deprecated = app
+        .patch_if_match(
+            "/api/v1/models/acme-dtz342",
+            serde_json::json!({"status": "deprecated"}),
+            "\"1\"",
+        )
+        .await;
+    assert_eq!(
+        deprecated.status,
+        StatusCode::OK,
+        "body: {}",
+        deprecated.body
+    );
+
+    let (status, bundle) = app
+        .get("/api/v1/sync/bundle?projection=rs-iot-edge@1")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<&str> = bundle["models"]
+        .as_array()
+        .expect("models")
+        .iter()
+        .map(|model| model["model_id"].as_str().expect("model_id"))
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["acme-dtz341@1", "acme-dtz342@1"],
+        "deprecated is a governance marker, not a bundle exclusion"
+    );
+
+    let (status, explicit) = app
+        .get("/api/v1/sync/bundle?projection=rs-iot-edge@1&models=acme-dtz342@1")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(explicit["models"][0]["model_id"], "acme-dtz342@1");
 }
 
 #[tokio::test]

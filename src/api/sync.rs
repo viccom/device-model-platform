@@ -38,7 +38,16 @@ async fn bundle(
     let mut seen = std::collections::BTreeSet::new();
 
     if let Some(requested) = requested {
-        for (model_code, revision) in requested {
+        // 先按 selector 去重，避免重复的 models= 条目触发重复查询；
+        // 不同 selector 解析到同一版本的情况仍由下方 `seen` 去重。
+        let mut selectors = Vec::new();
+        let mut seen_selectors = std::collections::BTreeSet::new();
+        for selector in requested {
+            if seen_selectors.insert(selector.clone()) {
+                selectors.push(selector);
+            }
+        }
+        for (model_code, revision) in selectors {
             let model = model::get(&state.db, &model_code)
                 .await?
                 .ok_or(AppError::NotFound)?;
@@ -81,7 +90,7 @@ async fn bundle(
             }
         }
     } else {
-        let models = list_all_active_models(
+        let models = list_all_models(
             &state.db,
             query.vendor.as_deref(),
             query.category.as_deref(),
@@ -169,6 +178,8 @@ async fn load_contexts(
     let model_codes: Vec<String> = entries
         .iter()
         .map(|(model, _, _, _)| model.model_code.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
         .collect();
     let profiles_by_model = if include.business_profile.is_some() || include.embed_business_profiles
     {
@@ -180,6 +191,8 @@ async fn load_contexts(
         let vendor_ids: Vec<String> = entries
             .iter()
             .map(|(_, vendor, _, _)| vendor.vendor_id.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
             .collect();
         let version_ids: Vec<String> = entries
             .iter()
@@ -284,23 +297,16 @@ async fn latest_available(
         .max_by_key(|version| version.revision))
 }
 
-async fn list_all_active_models(
+/// 全量 bundle 的型号集：`deprecated` 只是治理标记（不推荐新建设备），
+/// 存量设备仍可能 pin 其已发布版本，因此默认保留；版本级 `retired`
+/// 才由 `include_retired` 控制是否进入 bundle。
+async fn list_all_models(
     db: &crate::store::Db,
     vendor: Option<&str>,
     category: Option<&str>,
 ) -> Result<Vec<crate::domain::DeviceModel>, AppError> {
-    let mut models = Vec::new();
-    let mut offset = 0_i64;
-    loop {
-        let page = model::list(db, vendor, category, Some("active"), None, 200, offset).await?;
-        let count = page.len();
-        models.extend(page);
-        if count < 200 {
-            break;
-        }
-        offset += 200;
-    }
-    Ok(models)
+    // 单次查询取全量，避免分页循环跨多个读事务导致并发写入时漏/重型号。
+    model::list(db, vendor, category, None, None, i64::MAX, 0).await
 }
 
 fn parse_projection(value: &str) -> Result<(String, u64), AppError> {

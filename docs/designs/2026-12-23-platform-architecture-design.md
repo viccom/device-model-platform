@@ -144,6 +144,7 @@ GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3,...
 - `generated_at` 只在 envelope，不参与 content_hash。
 - 同一 `(model@revision, projection)` 的输出字节必须稳定（golden 测试锁定）。
 - 未发布 / 已退役版本默认不进入 bundle；`include_retired=true` 仅用于审计/迁移场景。
+- 型号级 `deprecated` 只是治理标记（不推荐新建设备），**不**自动从 bundle 排除：存量设备仍可能 pin 其已发布版本，新站点全量同步需要能解析这些型号。需要下架时走版本 `retire`，由 `include_retired` 显式控制。
 
 ### 4.3 同步（平台 → 边缘 → rs-iot）
 
@@ -160,6 +161,7 @@ GET /api/v1/sync/bundle?projection=rs-iot-edge@3&models=acme-dtz341@3,...
 
 - **同步器实现**：`crates/dmp-sync` 二进制 `dmp-sync`；平台 URL/token、projection、可选 models/vendor/category/include_retired、rs-iot URL/token 均由参数或 `DMP_SYNC_*` 环境变量提供。
 - **先校验后 apply**：同步器先验证 envelope `schema == 1`、bundle `projection` 与请求一致、每个模型 `model_id == source_id@source_revision` 且 `provenance.projection` 与 envelope 一致、每个模型 `content_hash`（对原始模型 JSON 去 `provenance` 复算），全部通过后才把平台原始 bundle 字节 POST 给 rs-iot；schema/hash/provenance 一致性失败不会触达 rs-iot，也不重试。
+- **apply 报告集合校验**：rs-iot 返回的 `applied ∪ skipped` 必须与 bundle 的 `model_id` 集合精确一致；重复条目、遗漏或未知 id 一律失败，不能只比对数量。
 - **重试语义**：仅传输错误、408、429、5xx 重试（默认初始尝试 + 3 次，指数退避）；其它 4xx 立即失败。POST 重试依赖 rs-iot 的幂等 `apply`。
 - **输出**：成功 stdout 输出 JSON 摘要（projection/fetched/applied/skipped）；失败 stderr 输出 JSON 错误并非零退出；不打印 token。
 - **无反向写**：V1 rs-iot 不向平台回写任何数据（发现队列、现场覆盖都不上传）。
@@ -466,6 +468,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 - `draft`：可编辑；可删除；可 `publish`。draft 删除后其 revision 号可重新分配（从未发布、消费方不可见）；已发布 revision 永不复用。
 - `published`：只读；可 `retire`；不可回退到 draft。
 - `retired`：只读；不进入新 bundle（除非显式 `include_retired`）；保留审计。
+- `deprecated`（DeviceModel）：治理标记；已发布版本仍进入默认 bundle（见 §4.2），不改变版本状态机。
 
 ### 6.2 revision 分配与并发
 
@@ -504,7 +507,7 @@ DeviceModel:    active ──deprecate──▶ deprecated
 ```
 
 - `tags`: `"all"` 或显式列表 / 语义点选择器。
-- `extensions`: 透传的 `x_*` 前缀列表（默认 `["x_*"]`，空数组 = 不透传）。
+- `extensions`: 透传选择器列表，只接受精确键 `x_name` 或前缀 glob `x_prefix*`（默认 `["x_*"]`，空数组 = 不透传）；`x_`、`x_*foo` 等永不匹配或含混的形态在写入时拒绝。
 - `comm_profiles`: `"all"` 或指定 `profile_id` 列表。
 - `business_profile`: 可选，应用一个已发布的型号级业务子集；见 ADR `2026-12-23-business-profile-document-v1.md`。
 - `embed_business_profiles`: 默认 `false`；需要把 profile 定义输出到 envelope `attachments` 时打开（rs-iot 不需要）。
@@ -735,7 +738,7 @@ format = "text"                    # text | json
 | GET/POST | `/api/v1/documents` | 资料清单 / 登记外链 |
 | GET/PATCH/DELETE | `/api/v1/documents/{doc_id}` | 资料详情 / 修改 / 删除（`If-Match`） |
 | GET/POST | `/api/v1/users` | 用户列表 / 新建用户（admin；创建返回一次性 token） |
-| PATCH | `/api/v1/users/{user_id}` | 改显示名 / 角色 / 禁用（admin；不能禁用自己） |
+| PATCH | `/api/v1/users/{user_id}` | 改显示名 / 角色 / 禁用（admin；不能禁用自己；`If-Match` 匹配 `edit_version`，成功返回新 ETag） |
 | POST | `/api/v1/users/{user_id}/token` | 轮换 API Token（admin） |
 | GET | `/api/v1/audit?entity_type=&entity_id=&action=` | 审计查询（admin，倒序分页） |
 | GET | `/metrics` | Prometheus 文本指标（公开，供抓取） |

@@ -177,10 +177,12 @@ impl ProjectionRules {
             }
         }
         for pattern in &include.extensions {
-            if !pattern.starts_with("x_") || !pattern.ends_with('*') && pattern.len() <= 2 {
+            if !valid_extension_selector(pattern) {
                 return Err(AppError::validation(
                     "rules.extensions",
-                    format!("extension selector {pattern:?} must start with x_"),
+                    format!(
+                        "extension selector {pattern:?} must be an exact x_ key or an x_ prefix glob such as x_scale or x_prefix*"
+                    ),
                 ));
             }
         }
@@ -188,6 +190,21 @@ impl ProjectionRules {
             crate::domain::validate::validate_slug("rules.business_profile", profile)?;
         }
         Ok(())
+    }
+}
+
+/// 扩展选择器只接受两种形态：精确键 `x_name`，或前缀 glob `x_prefix*`。
+/// 其余形态（`x_`、`x_*foo`、`*` 等）要么永不匹配，要么含义含混，直接拒绝。
+fn valid_extension_selector(pattern: &str) -> bool {
+    let Some(body) = pattern.strip_prefix("x_") else {
+        return false;
+    };
+    let body = body.strip_suffix('*').unwrap_or(body);
+    if body.is_empty() {
+        pattern.ends_with('*')
+    } else {
+        body.chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
     }
 }
 
@@ -275,5 +292,25 @@ mod projection_rules_tests {
             serde_json::from_value::<ProjectionRules>(json!({"tags": "all", "bogus": 1})).is_err(),
             "unknown flat field must be rejected"
         );
+    }
+
+    #[test]
+    fn extension_selectors_accept_exact_keys_and_prefix_globs() {
+        for pattern in ["x_*", "x_scale", "x_prefix*"] {
+            assert!(
+                valid_extension_selector(pattern),
+                "{pattern:?} must be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn extension_selectors_reject_unmatchable_forms() {
+        for pattern in ["x_", "x_*foo", "*", "scale", "x_scale**"] {
+            assert!(
+                !valid_extension_selector(pattern),
+                "{pattern:?} must be rejected"
+            );
+        }
     }
 }

@@ -272,6 +272,10 @@ impl VersionContent {
             .comm_profiles
             .iter()
             .any(|profile| profile.protocol == "opcua");
+        let has_modbus_profile = self
+            .comm_profiles
+            .iter()
+            .any(|profile| profile.protocol.starts_with("modbus"));
         let has_non_opcua_profile = self
             .comm_profiles
             .iter()
@@ -297,8 +301,22 @@ impl VersionContent {
             let is_bare_opcua_nodeid =
                 has_opcua_profile && !has_non_opcua_profile && !sample.contains(':');
             if is_modbus {
+                // 仅在型号声明了通讯档案时才做地址族交叉校验；comm_profiles 为空
+                // 是合法的历史形态（rs-iot 运行时以 bind/app_config 为准），不强制补档案。
+                if !self.comm_profiles.is_empty() && !has_modbus_profile {
+                    return Err(AppError::validation(
+                        "tags.addr_template",
+                        "modbus address requires a modbus comm profile",
+                    ));
+                }
                 validate_modbus_address(&sample)
                     .map_err(|error| AppError::validation("tags.addr_template", error))?;
+            }
+            if is_opcua && !self.comm_profiles.is_empty() && !has_opcua_profile {
+                return Err(AppError::validation(
+                    "tags.addr_template",
+                    "OPC UA address requires an opcua comm profile",
+                ));
             }
             if is_opcua || is_bare_opcua_nodeid {
                 validate_opcua_address(&sample)
