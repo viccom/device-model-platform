@@ -7,17 +7,25 @@ use crate::error::AppError;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ProjectionRules {
-    Wrapped { include: ProjectionInclude },
+    Wrapped(ProjectionRulesWrapped),
     Flat(ProjectionInclude),
 }
 
 impl ProjectionRules {
     pub fn include(&self) -> &ProjectionInclude {
         match self {
-            Self::Wrapped { include } => include,
+            Self::Wrapped(wrapped) => &wrapped.include,
             Self::Flat(include) => include,
         }
     }
+}
+
+/// `{"include": {...}}` 包装形态；与内层 `ProjectionInclude` 一样拒绝未知字段，
+/// 避免把 flat/wrapped 写混时静默丢弃配置。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectionRulesWrapped {
+    pub include: ProjectionInclude,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,9 +126,9 @@ fn default_comm_profiles() -> CommSelection {
 
 impl Default for ProjectionRules {
     fn default() -> Self {
-        Self::Wrapped {
+        Self::Wrapped(ProjectionRulesWrapped {
             include: ProjectionInclude::default(),
-        }
+        })
     }
 }
 
@@ -235,5 +243,37 @@ impl Projection {
             return Err(AppError::validation("output_schema", "must be >= 1"));
         }
         self.rules.validate()
+    }
+}
+
+#[cfg(test)]
+mod projection_rules_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn wrapped_rules_reject_unknown_top_level_fields() {
+        assert!(
+            serde_json::from_value::<ProjectionRules>(
+                json!({"include": {"tags": "all"}, "bogus": 1})
+            )
+            .is_err(),
+            "unknown top-level field must be rejected"
+        );
+    }
+
+    #[test]
+    fn wrapped_rules_accept_valid_payload() {
+        let rules: ProjectionRules =
+            serde_json::from_value(json!({"include": {"tags": "all"}})).expect("valid wrapped");
+        assert_eq!(rules.include().tags, TagSelection::All("all".to_string()));
+    }
+
+    #[test]
+    fn flat_rules_still_reject_unknown_fields() {
+        assert!(
+            serde_json::from_value::<ProjectionRules>(json!({"tags": "all", "bogus": 1})).is_err(),
+            "unknown flat field must be rejected"
+        );
     }
 }

@@ -235,26 +235,25 @@ pub fn validate_opcua_address(addr: &str) -> Result<(), String> {
         if ns.parse::<u16>().is_err() {
             return Err("OPC UA namespace must be 0..=65535".to_string());
         }
-        if !["i=", "s=", "g=", "b="]
-            .iter()
-            .any(|prefix| node.starts_with(prefix))
-        {
-            return Err("OPC UA node id must start with i=, s=, g= or b=".to_string());
-        }
-        if node.len() <= 2 {
-            return Err("OPC UA node id must not be empty".to_string());
-        }
-        return Ok(());
+        return validate_node_identifier(node);
     }
-    let Some((kind, id)) = addr.split_once('=') else {
+    if !addr.contains('=') {
         return Err("OPC UA address must be ns=<n>;<type>=<id> or <type>=<id>".to_string());
+    }
+    validate_node_identifier(addr)
+}
+
+/// 校验 `i=|s=|g=|b=` 标识符段；带/不带 namespace 的 NodeId 共用同一口径。
+fn validate_node_identifier(node: &str) -> Result<(), String> {
+    let Some((kind, id)) = node.split_once('=') else {
+        return Err("OPC UA node id must start with i=, s=, g= or b=".to_string());
     };
     match kind {
         "i" => id
             .parse::<u32>()
             .map(|_| ())
             .map_err(|_| "OPC UA numeric node id must be a u32".to_string()),
-        "s" | "g" | "b" if !id.is_empty() => Ok(()),
+        "s" | "g" | "b" if !id.trim().is_empty() => Ok(()),
         "s" | "g" | "b" => Err("OPC UA node id must not be empty".to_string()),
         other => Err(format!("unsupported OPC UA node id type {other:?}")),
     }
@@ -302,5 +301,21 @@ mod tests {
         assert!(validate_opcua_address("Points/ua").is_err());
         assert!(validate_opcua_address("i=abc").is_err());
         assert!(validate_opcua_address("s=").is_err());
+    }
+
+    #[test]
+    fn opcua_namespaced_numeric_nodeid_must_be_u32() {
+        assert!(validate_opcua_address("ns=2;i=123").is_ok());
+        assert!(validate_opcua_address("ns=2;i=abc").is_err());
+        assert!(validate_opcua_address("ns=2;i=").is_err());
+    }
+
+    #[test]
+    fn opcua_namespaced_string_nodeid_must_not_be_blank() {
+        assert!(validate_opcua_address("ns=2;s=Points/ua").is_ok());
+        assert!(validate_opcua_address("ns=2;s=").is_err());
+        assert!(validate_opcua_address("ns=2;s=   ").is_err());
+        assert!(validate_opcua_address("ns=2;g=00000000-0000-0000-0000-000000000000").is_ok());
+        assert!(validate_opcua_address("ns=2;g=").is_err());
     }
 }

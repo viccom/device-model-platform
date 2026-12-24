@@ -124,15 +124,22 @@ impl Document {
                 validate_slug("owner_id", &self.owner_id)
             }
             DocumentOwnerType::Version => {
-                let (model_code, revision) = self.owner_id.split_once('@').ok_or_else(|| {
-                    AppError::validation("owner_id", "expected model_code@revision")
-                })?;
+                let (model_code, revision_str) =
+                    self.owner_id.split_once('@').ok_or_else(|| {
+                        AppError::validation("owner_id", "expected model_code@revision")
+                    })?;
                 validate_slug("owner_id", model_code)?;
-                let revision = revision
+                let revision = revision_str
                     .parse::<u64>()
                     .map_err(|_| AppError::validation("owner_id", "revision must be an integer"))?;
                 if revision == 0 {
                     return Err(AppError::validation("owner_id", "revision must be >= 1"));
+                }
+                if revision.to_string() != revision_str {
+                    return Err(AppError::validation(
+                        "owner_id",
+                        "revision must be a canonical decimal integer",
+                    ));
                 }
                 Ok(())
             }
@@ -262,5 +269,20 @@ mod tests {
         assert!(value.validate().is_ok());
         value.owner_id = "acme-dtz341".to_string();
         assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn version_owner_rejects_non_canonical_revision() {
+        let mut value = document();
+        value.owner_type = DocumentOwnerType::Version;
+        for owner_id in ["acme-dtz341@01", "acme-dtz341@+1", "acme-dtz341@1 "] {
+            value.owner_id = owner_id.to_string();
+            assert!(
+                value.validate().is_err(),
+                "non-canonical revision {owner_id:?} must be rejected"
+            );
+        }
+        value.owner_id = "acme-dtz341@1".to_string();
+        assert!(value.validate().is_ok());
     }
 }

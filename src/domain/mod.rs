@@ -23,7 +23,8 @@ pub use category::{Category, SemanticTag};
 pub use document::{Document, DocumentOwnerType, DocumentType};
 pub use model::{DeviceModel, IdentifierScheme, ModelIdentifier, ModelStatus};
 pub use projection::{
-    CommSelection, Projection, ProjectionInclude, ProjectionRules, ProjectionStatus, TagSelection,
+    CommSelection, Projection, ProjectionInclude, ProjectionRules, ProjectionRulesWrapped,
+    ProjectionStatus, TagSelection,
 };
 pub use search::{MatchedOn, SearchCandidate, SearchResponse, SearchStatus};
 pub use user::{Role, User};

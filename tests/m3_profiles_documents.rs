@@ -945,6 +945,24 @@ async fn projection_rules_reject_unknown_keys() {
 }
 
 #[tokio::test]
+async fn projection_rules_reject_unknown_top_level_fields() {
+    let app = TestApp::new().await;
+    let (status, rejected) = app
+        .post(
+            "/api/v1/projections",
+            serde_json::json!({
+                "name": "edge-mixed",
+                "version": 1,
+                "output_schema": 1,
+                "rules": {"include": {"tags": "all"}, "bogus": 1}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {rejected}");
+    assert_eq!(rejected["error"]["code"], "validation_failed");
+}
+
+#[tokio::test]
 async fn put_is_not_allowed_for_partial_resources() {
     let app = TestApp::new().await;
     setup(&app).await;
@@ -1045,6 +1063,55 @@ async fn doc_refs_are_rejected_as_deprecated() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "body: {rejected}");
     let message = rejected["error"]["message"].as_str().expect("message");
     assert!(message.contains("deprecated"), "message: {message}");
+}
+
+#[tokio::test]
+async fn version_document_owner_requires_canonical_revision() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"content": version_content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, rejected) = app
+        .post(
+            "/api/v1/documents",
+            serde_json::json!({
+                "owner_type": "version",
+                "owner_id": "acme-dtz341@01",
+                "doc_type": "manual",
+                "title": "non-canonical",
+                "uri": "https://example.com/manual.pdf"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {rejected}");
+    assert_eq!(rejected["error"]["code"], "validation_failed");
+
+    let (status, accepted) = app
+        .post(
+            "/api/v1/documents",
+            serde_json::json!({
+                "owner_type": "version",
+                "owner_id": "acme-dtz341@1",
+                "doc_type": "manual",
+                "title": "canonical",
+                "uri": "https://example.com/manual.pdf"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {accepted}");
 }
 
 #[tokio::test]

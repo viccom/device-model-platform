@@ -255,6 +255,42 @@ async fn publish_validates_literal_modbus_and_opcua_addresses() {
 }
 
 #[tokio::test]
+async fn publish_rejects_non_numeric_namespaced_opcua_nodeid() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({
+                "content": {
+                    "params": [],
+                    "tags": [{
+                        "name": "bad",
+                        "data_type": "u32",
+                        "addr_template": "ns=2;i=abc"
+                    }],
+                    "comm_profiles": [{
+                        "profile_id": "ua",
+                        "protocol": "opcua",
+                        "transport": "tcp"
+                    }]
+                }
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, rejected) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {rejected}");
+    assert_eq!(rejected["error"]["code"], "validation_failed");
+}
+
+#[tokio::test]
 async fn projection_bundle_is_deterministic_golden() {
     let app = TestApp::new().await;
     setup(&app).await;
