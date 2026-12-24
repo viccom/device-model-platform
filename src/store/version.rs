@@ -303,18 +303,21 @@ pub async fn publish(
     let content = content_json(&version.content)?;
     let hash = content_hash(&stored_content_value(&content)?);
     let now = now_secs();
+    // 乐观锁：读取后若草稿被并发编辑（edit_version 变化），本次发布必须失败，
+    // 避免把旧 content 写回并覆盖另一个编辑者刚提交的内容。
     let rows = tx_execute!(
         &mut tx,
-        "UPDATE model_versions SET status = 'published', content_json = $3, content_hash = $4, published_at = $5, updated_at = $5 WHERE model_code = $1 AND revision = $2 AND status = 'draft'",
+        "UPDATE model_versions SET status = 'published', content_json = $3, content_hash = $4, published_at = $5, updated_at = $5 WHERE model_code = $1 AND revision = $2 AND status = 'draft' AND edit_version = $6",
         model_code,
         revision as i64,
         content,
         hash.as_str(),
-        now
+        now,
+        version.edit_version
     )?;
     if rows == 0 {
         return Err(AppError::Conflict(
-            "version is not draft or was already published".to_string(),
+            "version is not draft, was already published, or changed during publish".to_string(),
         ));
     }
     rebuild_tag_index(&mut tx, &version).await?;

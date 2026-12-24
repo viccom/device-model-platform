@@ -106,17 +106,20 @@ pub async fn publish(db: &Db, name: &str, version: u64, actor: &str) -> Result<S
         "rules": projection.rules,
     }));
     let now = now_secs();
+    // 乐观锁：避免 rules 在读取后被并发编辑时，把基于旧 rules 的 hash
+    // 写到新 rules 行上。
     let rows = tx_execute!(
         &mut tx,
-        "UPDATE projections SET status = 'published', content_hash = $3, published_at = $4, updated_at = $4 WHERE name = $1 AND version = $2 AND status = 'draft'",
+        "UPDATE projections SET status = 'published', content_hash = $3, published_at = $4, updated_at = $4 WHERE name = $1 AND version = $2 AND status = 'draft' AND edit_version = $5",
         name,
         version as i64,
         hash.as_str(),
-        now
+        now,
+        projection.edit_version
     )?;
     if rows == 0 {
         return Err(AppError::Conflict(
-            "projection was concurrently published".to_string(),
+            "projection was concurrently published or edited".to_string(),
         ));
     }
     audit::log_tx(
