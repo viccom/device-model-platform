@@ -27,9 +27,22 @@ max_connections = 4
 
 [auth]
 token = "change-me"
+
+[integrations]
+# 可选：管理台型号页「适用脚本」深链到 iot-script-hub；留空则不渲染入口
+# hub_base_url = "https://luascr.px.metme.top"
 ```
 
-环境变量覆盖：`DMP_DB_URL`、`DMP_BIND`、`DMP_PUBLIC_URL`、`DMP_TOKEN`、`DMP_LOG`、`DMP_CONFIG`。
+环境变量覆盖：`DMP_DB_URL`、`DMP_BIND`、`DMP_PUBLIC_URL`、`DMP_TOKEN`、`DMP_LOG`、`DMP_CONFIG`、`DMP_HUB_URL`。
+
+`server.public_url` 与 `integrations.hub_base_url` 共用同一规范化判据（裁末尾 `/`、空串归未设置、只收 http(s)），
+配置加载期拒绝非法值。管理台经 `GET /api/v1/meta`（viewer 及以上）读取 `hub_base_url`。
+
+### 2.1 前端静态托管
+
+服务二进制**不内嵌前端**。`pnpm --dir frontend build` 产出 `frontend/dist/`，由反向代理站点以静态文件托管，
+SPA 回退由反代片段 `try_files $uri $uri/ /index.html` 提供；`/api/`、`/healthz`、`/readyz` 反代到服务端口。
+升级前端 = 替换站点静态目录（先备份旧目录，再原子 `mv`），不需要重启服务。
 
 安全清单：
 
@@ -65,6 +78,19 @@ WantedBy=multi-user.target
 ```
 
 反向代理：Nginx/Caddy/1Panel 终结 TLS，反代到 `127.0.0.1:20020`；保留 `Authorization` 头。
+
+### 3.1 实际布局（px.metme.top，2026-12-24）
+
+| 路径 | 说明 |
+|---|---|
+| `/opt/device-model-platform/bin/device-model-platform` | release 二进制（开发机构建，glibc 需求 ≤ 2.34，目标机 2.35） |
+| `/opt/device-model-platform/config.toml` | `dmp:dmp 0600`，含 bootstrap token；已配 `[integrations] hub_base_url = "https://luascr.px.metme.top"` |
+| `/opt/device-model-platform/data/platform.db` | SQLite（`ReadWritePaths`） |
+| `/opt/device-model-platform/backup/<时间>-pre-<commit>/` | 升级前的二进制、配置与前端目录副本 |
+| `/opt/1panel/www/sites/models.px.metme.top/index/` | 前端静态目录（1Panel 站点 id 19，泛域名证书 `*.px.metme.top`） |
+| `/etc/systemd/system/device-model-platform.service` | `User=dmp` + `ProtectSystem=strict` 等加固 |
+
+站点必须在 1Panel 中创建（走面板 API，手改 `conf.d` 面板看不到）；`/metrics` 不在反代白名单内，仅本机可抓。
 
 监控抓取：`GET http://127.0.0.1:20020/metrics`（Prometheus 文本格式，公开端点；生产上由反向代理限制来源网段）。
 
