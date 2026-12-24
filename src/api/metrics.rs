@@ -40,8 +40,13 @@ impl Metrics {
         self.in_flight.fetch_add(1, Ordering::Relaxed);
     }
 
+    #[cfg(test)]
     fn request_finished(&self, status: StatusCode) {
         self.in_flight.fetch_sub(1, Ordering::Relaxed);
+        self.record_status(status);
+    }
+
+    fn record_status(&self, status: StatusCode) {
         if status.is_client_error() {
             self.status_4xx.fetch_add(1, Ordering::Relaxed);
         } else if status.is_server_error() {
@@ -86,14 +91,31 @@ impl Metrics {
 
 pub async fn track(metrics: Arc<Metrics>, request: Request, next: Next) -> Response {
     metrics.request_started();
+    // RAII：请求正常返回、客户端断连导致 future 被丢弃、或 handler panic 时，
+    // 都保证 in_flight 只递减一次。
+    let _guard = InFlightGuard(metrics.clone());
     let response = next.run(request).await;
-    metrics.request_finished(response.status());
+    metrics.record_status(response.status());
     response
+}
+
+struct InFlightGuard(Arc<Metrics>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use axum::routing::get;
+    use axum::Router;
+    use std::time::Duration;
+    use tower::ServiceExt;
 
     #[test]
     fn render_counts_requests_and_status_classes() {
@@ -110,5 +132,35 @@ mod tests {
         assert!(text.contains("device_model_platform_http_4xx_total 1"));
         assert!(text.contains("device_model_platform_http_5xx_total 1"));
         assert!(text.contains("device_model_platform_ready 1"));
+    }
+
+    #[tokio::test]
+    async fn in_flight_returns_to_zero_when_request_is_cancelled() {
+        let metrics = Metrics::new();
+        let tracker = metrics.clone();
+        let app = Router::new()
+            .route(
+                "/slow",
+                get(|| async {
+                    std::future::pending::<()>().await;
+                    "ok"
+                }),
+            )
+            .layer(axum::middleware::from_fn(move |request, next| {
+                track(tracker.clone(), request, next)
+            }));
+
+        let response = app.oneshot(Request::builder().uri("/slow").body(Body::empty()).unwrap());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), response)
+                .await
+                .is_err(),
+            "request must still be pending"
+        );
+        let text = metrics.render(true);
+        assert!(
+            text.contains("device_model_platform_http_requests_in_flight 0"),
+            "cancelled request leaked in_flight: {text}"
+        );
     }
 }
