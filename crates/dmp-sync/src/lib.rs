@@ -104,7 +104,7 @@ pub async fn sync(config: &SyncConfig) -> Result<SyncSummary, SyncError> {
     .await?;
     let bundle: Value = serde_json::from_slice(&bundle_bytes)
         .map_err(|error| SyncError::InvalidBundle(format!("parse bundle JSON: {error}")))?;
-    let fetched = validate_bundle(&bundle)?;
+    let model_ids = validate_bundle(&bundle)?;
     let projection = bundle
         .get("projection")
         .and_then(Value::as_str)
@@ -146,19 +146,30 @@ pub async fn sync(config: &SyncConfig) -> Result<SyncSummary, SyncError> {
             ),
         });
     }
-    let covered = report.applied.len() + report.skipped.len();
-    if covered != fetched {
+    let mut covered = std::collections::BTreeSet::new();
+    for model_id in report.applied.iter().chain(report.skipped.iter()) {
+        if !covered.insert(model_id.clone()) {
+            return Err(SyncError::InvalidResponse {
+                stage: "rs-iot",
+                message: format!("apply report lists model {model_id} more than once"),
+            });
+        }
+    }
+    let expected: std::collections::BTreeSet<String> = model_ids.iter().cloned().collect();
+    if covered != expected {
+        let missing: Vec<&String> = expected.difference(&covered).collect();
+        let unexpected: Vec<&String> = covered.difference(&expected).collect();
         return Err(SyncError::InvalidResponse {
             stage: "rs-iot",
             message: format!(
-                "apply report covers {covered} model(s) but the bundle contained {fetched}"
+                "apply report does not cover the bundle models (missing: {missing:?}, unexpected: {unexpected:?})"
             ),
         });
     }
 
     Ok(SyncSummary {
         projection: projection.to_string(),
-        fetched,
+        fetched: model_ids.len(),
         applied: report.applied,
         skipped: report.skipped,
     })
@@ -307,7 +318,8 @@ fn response_body(bytes: &[u8]) -> String {
 }
 
 /// Validate a platform bundle before it is sent to rs-iot.
-pub fn validate_bundle(bundle: &Value) -> Result<usize, SyncError> {
+/// 返回 bundle 中按声明顺序排列的 `model_id` 列表，供 apply 报告做集合比对。
+pub fn validate_bundle(bundle: &Value) -> Result<Vec<String>, SyncError> {
     let object = bundle
         .as_object()
         .ok_or_else(|| SyncError::InvalidBundle("bundle must be a JSON object".to_string()))?;
@@ -330,11 +342,19 @@ pub fn validate_bundle(bundle: &Value) -> Result<usize, SyncError> {
         .get("projection")
         .and_then(Value::as_str)
         .ok_or_else(|| SyncError::InvalidBundle("bundle projection is missing".to_string()))?;
+    let mut model_ids = Vec::with_capacity(models.len());
     for model in models {
         verify_model_hash(model)?;
         verify_model_identity(model, bundle_projection)?;
+        model_ids.push(
+            model
+                .get("model_id")
+                .and_then(Value::as_str)
+                .unwrap_or("<unknown>")
+                .to_string(),
+        );
     }
-    Ok(models.len())
+    Ok(model_ids)
 }
 
 /// Canonical JSON: object keys sorted, arrays kept in order, no extra whitespace.

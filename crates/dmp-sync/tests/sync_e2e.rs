@@ -420,7 +420,45 @@ async fn sync_fails_when_rsiot_report_does_not_cover_fetched_models() {
         .await
         .expect_err("an apply report that silently drops models must fail");
     assert!(
-        error.to_string().contains("apply report covers"),
+        error
+            .to_string()
+            .contains("does not cover the bundle models"),
+        "unexpected: {error}"
+    );
+}
+
+#[tokio::test]
+async fn sync_fails_when_rsiot_report_repeats_a_model() {
+    let server = MockServer::start(
+        valid_bundle(),
+        json!({"applied": ["acme-dtz341@1"], "skipped": ["acme-dtz341@1"], "conflicts": []}),
+    )
+    .await;
+
+    let error = sync(&test_config(&server))
+        .await
+        .expect_err("a duplicated report entry must fail");
+    assert!(
+        error.to_string().contains("more than once"),
+        "unexpected: {error}"
+    );
+}
+
+#[tokio::test]
+async fn sync_fails_when_rsiot_report_invents_a_model() {
+    let server = MockServer::start(
+        valid_bundle(),
+        json!({"applied": ["other-model@1"], "skipped": [], "conflicts": []}),
+    )
+    .await;
+
+    let error = sync(&test_config(&server))
+        .await
+        .expect_err("an invented model id must fail even when the count matches");
+    assert!(
+        error
+            .to_string()
+            .contains("unexpected: [\"other-model@1\"]"),
         "unexpected: {error}"
     );
 }
