@@ -310,6 +310,9 @@ a:hover { text-decoration: underline; }
 .btn-ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
 .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+/* 跨仓深链等「链接形态的按钮」：与 .btn 视觉一致，不继承全局 a:hover 下划线 */
+a.btn { text-decoration: none; }
+a.btn:hover { text-decoration: none; }
 
 .card {
   background: var(--surface);

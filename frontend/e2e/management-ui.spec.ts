@@ -21,6 +21,15 @@ test.describe('management UI', () => {
     await expect(page).toHaveURL(/\/models\/acme-dtz341$/)
     await expect(page.getByText('三相多功能电表').first()).toBeVisible()
 
+    // 跨仓深链：型号页 → iot-script-hub 的适用脚本检索（基址来自 /api/v1/meta）
+    const hubLink = page.getByRole('link', { name: '适用脚本' })
+    await expect(hubLink).toHaveAttribute(
+      'href',
+      'https://hub.example/?applicability_type=model&applicability_id=acme-dtz341',
+    )
+    await expect(hubLink).toHaveAttribute('target', '_blank')
+    await expect(hubLink).toHaveAttribute('rel', 'noreferrer')
+
     await page.getByRole('tab', { name: 'Bundle' }).click()
     await expect(page.getByText('投影产物预览')).toBeVisible()
     await expect(page.locator('pre.json-viewer')).toContainText('acme-dtz341@1')

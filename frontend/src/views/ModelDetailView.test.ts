@@ -14,6 +14,7 @@ vi.mock('@/api', () => ({
     vendors: { list: vi.fn() },
     categories: { list: vi.fn() },
     projections: { list: vi.fn() },
+    meta: vi.fn(),
   },
 }))
 
@@ -98,6 +99,11 @@ async function mountView() {
 describe('ModelDetailView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    // 默认：未配置兄弟服务基址（跨仓入口应隐藏）
+    vi.mocked(api.meta).mockResolvedValue({
+      data: { platform_version: '0.1.0', public_url: null, integrations: { hub_base_url: null } },
+      etag: null,
+    })
     vi.mocked(api.models.get).mockResolvedValue({ data: model, etag: '"1"' })
     vi.mocked(api.versions.list).mockResolvedValue({ data: { items: [version] }, etag: null })
     vi.mocked(api.documents.list).mockResolvedValue({ data: { items: [document], limit: 200, offset: 0 }, etag: null })
@@ -127,6 +133,37 @@ describe('ModelDetailView', () => {
       text: JSON.stringify({ schema: 1, projection: 'rs-iot-edge@3', models: [{ model_id: 'acme-dtz341@1' }] }),
       etag: null,
     })
+  })
+
+  it('hides the cross-repo scripts link when no hub base url is configured', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('a.btn[href*="applicability_type"]').exists()).toBe(false)
+  })
+
+  it('renders the hub scripts deep link for this model code', async () => {
+    vi.mocked(api.meta).mockResolvedValue({
+      data: {
+        platform_version: '0.1.0',
+        public_url: null,
+        integrations: { hub_base_url: 'https://hub.example' },
+      },
+      etag: null,
+    })
+    const { wrapper } = await mountView()
+    const link = wrapper.find('a[href*="applicability_type=model"]')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href')).toContain('applicability_id=acme-dtz341')
+    // 外链约定：新标签 + noreferrer（与 DocumentLink 一致）
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noreferrer')
+  })
+
+  it('degrades silently when /meta is unavailable (older backend)', async () => {
+    vi.mocked(api.meta).mockRejectedValue(new Error('404'))
+    const { wrapper } = await mountView()
+    expect(wrapper.find('a[href*="applicability_type"]').exists()).toBe(false)
+    // 型号本身仍正常渲染，跨仓失败不影响主流程
+    expect(wrapper.findAll('[data-testid="version-row"]')).toHaveLength(1)
   })
 
   it('renders version rows and loads the byte-exact bundle for the selected version', async () => {

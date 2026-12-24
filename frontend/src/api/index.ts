@@ -14,6 +14,7 @@ import type {
   DocumentType,
   ListResponse,
   Me,
+  PlatformMeta,
   ModelIdentifier,
   ModelVersion,
   Projection,
@@ -178,6 +179,7 @@ const segment = (value: string | number) => encodeURIComponent(String(value))
 
 export const api = {
   me: () => http.get<Me>('/api/v1/me'),
+  meta: () => http.get<PlatformMeta>('/api/v1/meta'),
   health: () => http.get<{ status: string }>('/healthz', { auth: false }),
   ready: () => http.get<{ status: string; reason?: string }>('/readyz', { auth: false }),
   search: (params: { q: string; vendor_id?: string; category_id?: string; limit?: number }) =>

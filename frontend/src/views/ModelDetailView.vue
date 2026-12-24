@@ -18,9 +18,11 @@ import { api } from '@/api'
 import type { BusinessProfile, DeviceModel, Document, ModelVersion } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useCatalogStore, projectionKey } from '@/stores/catalog'
+import { useMetaStore } from '@/stores/meta'
 import { useToastStore } from '@/stores/toast'
 import { useUiStore } from '@/stores/ui'
 import { apiErrorText } from '@/utils/errors'
+import { hubScriptSearchUrl } from '@/utils/hub'
 import {
   documentTypeLabel,
   formatTime,
@@ -30,6 +32,7 @@ const props = defineProps<{ code: string }>()
 const router = useRouter()
 const auth = useAuthStore()
 const catalog = useCatalogStore()
+const meta = useMetaStore()
 const toast = useToastStore()
 const ui = useUiStore()
 
@@ -56,6 +59,7 @@ const sortedVersions = computed(() =>
 const publishedVersions = computed(() => sortedVersions.value.filter((version) => version.status === 'published'))
 const latestPublished = computed(() => publishedVersions.value[0] ?? null)
 const latestAny = computed(() => latestPublished.value ?? sortedVersions.value[0] ?? null)
+const hubScriptsUrl = computed(() => hubScriptSearchUrl(meta.hubBaseUrl, props.code))
 const publishedProjections = computed(() => catalog.publishedProjections)
 const bundleModels = computed(() =>
   bundleVersion.value == null ? props.code : `${props.code}@${bundleVersion.value}`,
@@ -197,6 +201,9 @@ watch(
   () => void load(),
   { immediate: true },
 )
+
+// 兄弟服务基址与型号无关，store 内部去重；失败时 hubScriptsUrl 自然为 null。
+void meta.load()
 </script>
 
 <template>
@@ -239,6 +246,16 @@ watch(
         <button class="btn" @click="activeTab = 'bundle'">
           <AppIcon name="layers" :size="14" />查看 Bundle
         </button>
+        <a
+          v-if="hubScriptsUrl"
+          class="btn"
+          :href="hubScriptsUrl"
+          target="_blank"
+          rel="noreferrer"
+          title="在 iot-script-hub 中检索适用本型号的脚本包"
+        >
+          <AppIcon name="external" :size="14" />适用脚本
+        </a>
         <button
           class="btn btn-primary"
           :disabled="!canWrite"

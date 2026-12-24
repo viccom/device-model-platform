@@ -64,6 +64,7 @@ pub fn router(state: AppState) -> Router {
         .merge(sync::router())
         .merge(users::router())
         .merge(search::router())
+        .route("/meta", get(meta))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
@@ -104,6 +105,20 @@ impl<B> MakeSpan<B> for RequestSpan {
             request_id
         )
     }
+}
+
+/// 平台元信息（viewer 及以上）：管理台据此生成到 iot-script-hub 的深链。
+///
+/// 放在受保护面而非公开面：本仓 `/api/v1` 全量鉴权，且不因一个 UI 便利
+/// 新开匿名端点。`hub_base_url` 未配置时为 `null`，前端降级为纯文本。
+async fn meta(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({
+        "platform_version": crate::CRATE_VERSION,
+        "public_url": state.config.server.public_url,
+        "integrations": {
+            "hub_base_url": state.config.integrations.hub_base_url,
+        },
+    }))
 }
 
 async fn healthz() -> Json<serde_json::Value> {

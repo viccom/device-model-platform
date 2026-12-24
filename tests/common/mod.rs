@@ -4,7 +4,10 @@ use axum::body::Body;
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use device_model_platform::api::{router, AppState};
-use device_model_platform::config::{AppConfig, AuthConfig, DbConfig, LogConfig, ServerConfig};
+use device_model_platform::config::{
+    normalize_base_url, AppConfig, AuthConfig, DbConfig, IntegrationsConfig, LogConfig,
+    ServerConfig,
+};
 use device_model_platform::store::Db;
 use http_body_util::BodyExt;
 use serde_json::Value;
@@ -27,6 +30,11 @@ pub struct TestApp {
 
 impl TestApp {
     pub async fn new() -> Self {
+        Self::with_hub(None).await
+    }
+
+    /// 变体：配置 `integrations.hub_base_url`（管理台深链到 iot-script-hub）。
+    pub async fn with_hub(hub_base_url: Option<&str>) -> Self {
         let temp = tempfile::tempdir().expect("tempdir");
         let db_url = format!("sqlite:{}", temp.path().join("platform.db").display());
         let db = Db::connect(&db_url, 2).await.expect("connect sqlite");
@@ -44,6 +52,11 @@ impl TestApp {
                 token: TOKEN.to_string(),
             },
             log: LogConfig::default(),
+            integrations: IntegrationsConfig {
+                // 与 AppConfig::load 同一判据：夹具不该绕过真实配置路径
+                hub_base_url: normalize_base_url("integrations.hub_base_url", hub_base_url)
+                    .expect("test hub url"),
+            },
         };
         let app = router(AppState {
             db: db.clone(),

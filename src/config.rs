@@ -13,6 +13,8 @@ pub struct AppConfig {
     pub auth: AuthConfig,
     #[serde(default)]
     pub log: LogConfig,
+    #[serde(default)]
+    pub integrations: IntegrationsConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -42,6 +44,16 @@ pub struct LogConfig {
     pub level: String,
     #[serde(default = "default_log_format")]
     pub format: String,
+}
+
+/// 兄弟服务基址：仅用于管理台深链互链，平台**不在服务端调用**它们
+/// （跨仓集成 ADR：不建跨库外键、不做实时校验）。
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct IntegrationsConfig {
+    /// iot-script-hub 对外基址：型号页据此生成「适用脚本」检索深链。
+    /// 留空则前端不渲染外链。
+    #[serde(default)]
+    pub hub_base_url: Option<String>,
 }
 
 impl Default for LogConfig {
@@ -98,30 +110,77 @@ impl AppConfig {
                 config.log.level = value;
             }
         }
+        if let Ok(value) = env::var("DMP_HUB_URL") {
+            if !value.trim().is_empty() {
+                config.integrations.hub_base_url = Some(value);
+            }
+        }
         if config.auth.token.trim().is_empty() {
             return Err(AppError::Config("auth.token must not be empty".to_string()));
         }
         if config.db.url.trim().is_empty() {
             return Err(AppError::Config("db.url must not be empty".to_string()));
         }
-        if let Some(base) = config.server.public_url.clone() {
-            let trimmed = base.trim().trim_end_matches('/').to_string();
-            if trimmed.is_empty() {
-                config.server.public_url = None;
-            } else {
-                let lower = trimmed.to_ascii_lowercase();
-                if trimmed
-                    .chars()
-                    .any(|character| character.is_whitespace() || character.is_control())
-                    || !(lower.starts_with("http://") || lower.starts_with("https://"))
-                {
-                    return Err(AppError::Config(
-                        "server.public_url must be an http(s) URL".to_string(),
-                    ));
-                }
-                config.server.public_url = Some(trimmed);
-            }
-        }
+        config.server.public_url =
+            normalize_base_url("server.public_url", config.server.public_url.as_deref())?;
+        config.integrations.hub_base_url = normalize_base_url(
+            "integrations.hub_base_url",
+            config.integrations.hub_base_url.as_deref(),
+        )?;
         Ok(config)
+    }
+}
+
+/// 规范化对外基址：裁掉首尾空白与末尾 `/`，空串归一为 `None`，只接受 http(s)。
+///
+/// 两个基址字段共用同一套判据：`server.public_url` 会进 bundle provenance，
+/// `integrations.hub_base_url` 会进管理台外链，任一被污染都会外溢到消费方。
+pub fn normalize_base_url(field: &str, value: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim().trim_end_matches('/').to_string();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if trimmed
+        .chars()
+        .any(|character| character.is_whitespace() || character.is_control())
+        || !(lower.starts_with("http://") || lower.starts_with("https://"))
+    {
+        return Err(AppError::Config(format!("{field} must be an http(s) URL")));
+    }
+    Ok(Some(trimmed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_base_url;
+
+    #[test]
+    fn normalize_trims_slash_and_blank_to_none() {
+        assert_eq!(
+            normalize_base_url("f", Some("  https://hub.example///  "))
+                .unwrap()
+                .as_deref(),
+            Some("https://hub.example")
+        );
+        assert_eq!(normalize_base_url("f", Some("   ")).unwrap(), None);
+        assert_eq!(normalize_base_url("f", Some("/")).unwrap(), None);
+        assert_eq!(normalize_base_url("f", None).unwrap(), None);
+    }
+
+    #[test]
+    fn normalize_rejects_non_http_and_control_chars() {
+        // 外链会被渲染进 href，伪协议必须挡在配置层
+        let error = normalize_base_url("integrations.hub_base_url", Some("javascript:alert(1)"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("integrations.hub_base_url"), "{error}");
+        assert!(error.contains("http(s)"), "{error}");
+        assert!(normalize_base_url("f", Some("http://a b")).is_err());
+        assert!(normalize_base_url("f", Some("ftp://a")).is_err());
+        assert!(normalize_base_url("f", Some("https://a\u{0}")).is_err());
     }
 }

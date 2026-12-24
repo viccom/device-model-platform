@@ -6,6 +6,15 @@ export interface Me {
   role: Role
 }
 
+/** `GET /api/v1/meta`：平台版本与兄弟服务基址（深链用，非用户输入）。 */
+export interface PlatformMeta {
+  platform_version: string
+  public_url: string | null
+  integrations: {
+    hub_base_url: string | null
+  }
+}
+
 export interface FieldError {
   path: string
   message: string

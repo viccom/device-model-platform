@@ -651,9 +651,14 @@ token = "change-me"                # 生产由环境变量 DMP_TOKEN 覆盖
 [log]
 level = "info"
 format = "text"                    # text | json
+
+[integrations]
+# hub_base_url = "https://scripts.example"  # 可选：管理台「适用脚本」深链到 iot-script-hub
 ```
 
-环境变量覆盖：`DMP_DB_URL`、`DMP_TOKEN`、`DMP_BIND`、`DMP_PUBLIC_URL`、`DMP_LOG`。
+环境变量覆盖：`DMP_DB_URL`、`DMP_TOKEN`、`DMP_BIND`、`DMP_PUBLIC_URL`、`DMP_LOG`、`DMP_HUB_URL`。
+
+两个基址字段（`server.public_url`、`integrations.hub_base_url`）共用同一规范化判据：裁掉末尾 `/`、空串归一为未设置、只接受 http(s)。前者进 bundle provenance，后者进管理台外链，任一被污染都会外溢到消费方，故在配置加载期拒绝而非运行期兜底。管理台经 `GET /api/v1/meta`（viewer 及以上，非公开面）读取 `integrations.hub_base_url`；未配置时为 `null`，前端隐藏跨仓入口。
 
 ### 9.5 错误模型
 

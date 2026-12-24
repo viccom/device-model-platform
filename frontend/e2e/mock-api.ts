@@ -168,6 +168,13 @@ export async function installMockApi(page: Page, role: 'viewer' | 'editor' | 'ad
         role,
       })
     }
+    if (path === '/api/v1/meta') {
+      return ok(route, {
+        platform_version: '0.1.0',
+        public_url: null,
+        integrations: { hub_base_url: 'https://hub.example' },
+      })
+    }
     if (path === '/api/v1/search') {
       const query = (url.searchParams.get('q') ?? '').toLowerCase()
       if (query === 'dtz341') return ok(route, { status: 'unique', candidates: [candidate] })

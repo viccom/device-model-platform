@@ -17,3 +17,9 @@ token = "change-me"
 [log]
 level = "info"
 format = "text"
+
+[integrations]
+# 兄弟服务基址（可选）：管理台型号页据此渲染「适用脚本」外链，跳到 iot-script-hub 的
+# 适用性检索 `/?applicability_type=model&applicability_id=<model_code>`。
+# 平台不会在服务端调用该地址；留空则不渲染入口。生产可用 DMP_HUB_URL 覆盖。
+# hub_base_url = "https://scripts.example"
