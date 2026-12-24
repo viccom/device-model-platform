@@ -7,7 +7,7 @@ use crate::domain::Category;
 use crate::error::AppError;
 use crate::store::{
     audit, compact_sql, db_fetch_all, db_fetch_optional, tx_execute, tx_fetch_all,
-    tx_fetch_optional, Db, Tx,
+    tx_fetch_optional, Db, Tx, IN_CHUNK_SIZE,
 };
 
 const SELECT: &str = "SELECT category_id, parent_id, name, description, semantic_tags_json, extensions_json, created_at, updated_at, edit_version FROM categories";
@@ -268,26 +268,30 @@ pub async fn get_by_ids(
     if category_ids.is_empty() {
         return Ok(BTreeMap::new());
     }
-    macro_rules! query_categories {
-        ($database:ty, $pool:expr) => {{
-            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
-            builder.push(" WHERE category_id IN (");
-            let mut separated = builder.separated(", ");
-            for category_id in category_ids {
-                separated.push_bind(category_id.as_str());
-            }
-            builder.push(")");
-            builder
-                .build_query_as::<CategoryRow>()
-                .fetch_all($pool)
-                .await
-                .map_err(AppError::from)
-        }};
+    let mut rows = Vec::new();
+    for chunk in category_ids.chunks(IN_CHUNK_SIZE) {
+        macro_rules! query_categories {
+            ($database:ty, $pool:expr) => {{
+                let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+                builder.push(" WHERE category_id IN (");
+                let mut separated = builder.separated(", ");
+                for category_id in chunk {
+                    separated.push_bind(category_id.as_str());
+                }
+                builder.push(")");
+                builder
+                    .build_query_as::<CategoryRow>()
+                    .fetch_all($pool)
+                    .await
+                    .map_err(AppError::from)
+            }};
+        }
+        let batch: Vec<CategoryRow> = match db {
+            Db::Sqlite(pool) => query_categories!(sqlx::Sqlite, pool),
+            Db::Postgres(pool) => query_categories!(sqlx::Postgres, pool),
+        }?;
+        rows.extend(batch);
     }
-    let rows: Vec<CategoryRow> = match db {
-        Db::Sqlite(pool) => query_categories!(sqlx::Sqlite, pool),
-        Db::Postgres(pool) => query_categories!(sqlx::Postgres, pool),
-    }?;
     rows.into_iter()
         .map(|row| from_row(row).map(|(category, _)| (category.category_id.clone(), category)))
         .collect()

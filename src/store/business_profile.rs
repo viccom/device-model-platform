@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::domain::{now_secs, BusinessProfile, BusinessProfileStatus};
 use crate::error::AppError;
-use crate::store::{audit, tx_execute, tx_fetch_all, tx_fetch_optional, Db};
+use crate::store::{audit, tx_execute, tx_fetch_all, tx_fetch_optional, Db, IN_CHUNK_SIZE};
 
 const SELECT: &str = "SELECT model_code, profile_id, name, select_json, extend_json, status, description, edit_version, created_at, updated_at, published_at FROM business_profiles";
 
@@ -130,26 +130,30 @@ pub async fn list_published_by_model(
     if model_codes.is_empty() {
         return Ok(Vec::new());
     }
-    macro_rules! query_models {
-        ($database:ty, $pool:expr) => {{
-            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
-            builder.push(" WHERE status = 'published' AND model_code IN (");
-            let mut separated = builder.separated(", ");
-            for code in model_codes {
-                separated.push_bind(code.as_str());
-            }
-            builder.push(") ORDER BY model_code, profile_id");
-            builder
-                .build_query_as::<BusinessProfileRow>()
-                .fetch_all($pool)
-                .await
-                .map_err(AppError::from)
-        }};
+    let mut rows = Vec::new();
+    for chunk in model_codes.chunks(IN_CHUNK_SIZE) {
+        macro_rules! query_models {
+            ($database:ty, $pool:expr) => {{
+                let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+                builder.push(" WHERE status = 'published' AND model_code IN (");
+                let mut separated = builder.separated(", ");
+                for code in chunk {
+                    separated.push_bind(code.as_str());
+                }
+                builder.push(") ORDER BY model_code, profile_id");
+                builder
+                    .build_query_as::<BusinessProfileRow>()
+                    .fetch_all($pool)
+                    .await
+                    .map_err(AppError::from)
+            }};
+        }
+        let batch: Vec<BusinessProfileRow> = match db {
+            Db::Sqlite(pool) => query_models!(sqlx::Sqlite, pool),
+            Db::Postgres(pool) => query_models!(sqlx::Postgres, pool),
+        }?;
+        rows.extend(batch);
     }
-    let rows: Vec<BusinessProfileRow> = match db {
-        Db::Sqlite(pool) => query_models!(sqlx::Sqlite, pool),
-        Db::Postgres(pool) => query_models!(sqlx::Postgres, pool),
-    }?;
     rows.into_iter()
         .map(|row| from_row(row).map(|(profile, _)| profile))
         .collect()

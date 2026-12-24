@@ -1,6 +1,6 @@
 use crate::domain::{now_secs, Document, DocumentOwnerType, DocumentType};
 use crate::error::AppError;
-use crate::store::{audit, tx_execute, tx_fetch_all, tx_fetch_optional, Db};
+use crate::store::{audit, tx_execute, tx_fetch_all, tx_fetch_optional, Db, IN_CHUNK_SIZE};
 
 const SELECT: &str = "SELECT doc_id, owner_type, owner_id, doc_type, title, version, lang, uri, checksum, notes, edit_version, created_at, updated_at FROM documents";
 
@@ -126,47 +126,65 @@ pub async fn list_by_owners(
     if vendor_ids.is_empty() && model_codes.is_empty() && version_ids.is_empty() {
         return Ok(Vec::new());
     }
-    macro_rules! query_owners {
-        ($database:ty, $pool:expr) => {{
-            let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
-            builder.push(" WHERE ");
-            let mut clause_count = 0_usize;
-            for (owner_type, ids) in [
-                ("vendor", vendor_ids),
-                ("model", model_codes),
-                ("version", version_ids),
-            ] {
-                if ids.is_empty() {
-                    continue;
-                }
-                if clause_count > 0 {
-                    builder.push(" OR ");
-                }
-                builder
-                    .push("(owner_type = '")
-                    .push(owner_type)
-                    .push("' AND owner_id IN (");
-                {
-                    let mut separated = builder.separated(", ");
-                    for id in ids {
-                        separated.push_bind(id.as_str());
-                    }
-                }
-                builder.push("))");
-                clause_count += 1;
-            }
-            builder.push(" ORDER BY owner_type, owner_id, doc_id");
-            builder
-                .build_query_as::<DocumentRow>()
-                .fetch_all($pool)
-                .await
-                .map_err(AppError::from)
-        }};
+    let mut owners: Vec<(&'static str, &str)> = Vec::new();
+    for id in vendor_ids {
+        owners.push(("vendor", id.as_str()));
     }
-    let rows: Vec<DocumentRow> = match db {
-        Db::Sqlite(pool) => query_owners!(sqlx::Sqlite, pool),
-        Db::Postgres(pool) => query_owners!(sqlx::Postgres, pool),
-    }?;
+    for id in model_codes {
+        owners.push(("model", id.as_str()));
+    }
+    for id in version_ids {
+        owners.push(("version", id.as_str()));
+    }
+    owners.sort_unstable();
+    owners.dedup();
+
+    let mut rows = Vec::new();
+    for chunk in owners.chunks(IN_CHUNK_SIZE) {
+        macro_rules! query_owners {
+            ($database:ty, $pool:expr) => {{
+                let mut builder = sqlx::QueryBuilder::<$database>::new(SELECT);
+                builder.push(" WHERE ");
+                let mut clause_count = 0_usize;
+                for owner_type in ["vendor", "model", "version"] {
+                    let ids: Vec<&str> = chunk
+                        .iter()
+                        .filter(|(candidate, _)| *candidate == owner_type)
+                        .map(|(_, id)| *id)
+                        .collect();
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    if clause_count > 0 {
+                        builder.push(" OR ");
+                    }
+                    builder
+                        .push("(owner_type = '")
+                        .push(owner_type)
+                        .push("' AND owner_id IN (");
+                    {
+                        let mut separated = builder.separated(", ");
+                        for id in ids {
+                            separated.push_bind(id);
+                        }
+                    }
+                    builder.push("))");
+                    clause_count += 1;
+                }
+                builder.push(" ORDER BY owner_type, owner_id, doc_id");
+                builder
+                    .build_query_as::<DocumentRow>()
+                    .fetch_all($pool)
+                    .await
+                    .map_err(AppError::from)
+            }};
+        }
+        let batch: Vec<DocumentRow> = match db {
+            Db::Sqlite(pool) => query_owners!(sqlx::Sqlite, pool),
+            Db::Postgres(pool) => query_owners!(sqlx::Postgres, pool),
+        }?;
+        rows.extend(batch);
+    }
     rows.into_iter()
         .map(|row| from_row(row).map(|(document, _)| document))
         .collect()

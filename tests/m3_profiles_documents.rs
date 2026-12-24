@@ -1246,6 +1246,42 @@ async fn corrupted_published_content_fails_closed() {
 }
 
 #[tokio::test]
+async fn corrupted_published_projection_fails_closed() {
+    let app = TestApp::new().await;
+    let (status, _) = app
+        .post(
+            "/api/v1/projections",
+            serde_json::json!({"name": "edge-live", "version": 1, "output_schema": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/projections/edge-live/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let Db::Sqlite(pool) = &app.db else {
+        panic!("sqlite test db");
+    };
+    sqlx::query(
+        "UPDATE projections SET rules_json = '{\"include\":{\"tags\":[]}}' WHERE name = 'edge-live' AND version = 1",
+    )
+    .execute(pool)
+    .await
+    .expect("corrupt rules");
+
+    let (status, rejected) = app.get("/api/v1/projections/edge-live/1").await;
+    assert_eq!(
+        status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "body: {rejected}"
+    );
+    assert_eq!(rejected["error"]["code"], "internal");
+}
+
+#[tokio::test]
 async fn batched_attachments_are_scoped_per_model_and_deterministic() {
     let app = TestApp::new().await;
     setup(&app).await;

@@ -107,6 +107,157 @@ async fn vendor_and_category_batch_lookup_returns_only_existing() {
     assert!(categories.contains_key("meter"));
 }
 
+/// 批量 `IN (...)` 查询必须分块：略高于内部批大小（500）的 id 集合
+/// 不能触发后端变量上限，且结果必须完整。
+#[tokio::test]
+async fn batch_lookups_chunk_large_id_sets() {
+    use device_model_platform::domain::{
+        now_secs, BusinessProfile, BusinessProfileStatus, Category, DeviceModel, Document,
+        DocumentOwnerType, DocumentType, Extensions, ModelStatus, Vendor,
+    };
+    use device_model_platform::store::{business_profile, category, document, model, vendor};
+
+    let app = TestApp::new().await;
+    let now = now_secs();
+    let actor = "bulk-test";
+    let total = 505;
+
+    let vendor_ids: Vec<String> = (0..total)
+        .map(|index| format!("bulk-v-{index:04}"))
+        .collect();
+    let category_ids: Vec<String> = (0..total)
+        .map(|index| format!("bulk-c-{index:04}"))
+        .collect();
+    let model_codes: Vec<String> = (0..total)
+        .map(|index| format!("bulk-m-{index:04}"))
+        .collect();
+
+    for index in 0..total {
+        vendor::create(
+            &app.db,
+            &Vendor {
+                vendor_id: vendor_ids[index].clone(),
+                name: format!("Bulk Vendor {index}"),
+                aliases: Vec::new(),
+                desc: None,
+                extensions: Extensions::new(),
+                created_at: now,
+                updated_at: now,
+            },
+            actor,
+        )
+        .await
+        .expect("create vendor");
+        category::create(
+            &app.db,
+            &Category {
+                category_id: category_ids[index].clone(),
+                parent_id: None,
+                name: format!("Bulk Category {index}"),
+                desc: None,
+                semantic_tags: Vec::new(),
+                extensions: Extensions::new(),
+                created_at: now,
+                updated_at: now,
+            },
+            actor,
+        )
+        .await
+        .expect("create category");
+        model::create(
+            &app.db,
+            &DeviceModel {
+                model_code: model_codes[index].clone(),
+                vendor_id: vendor_ids[index].clone(),
+                category_id: category_ids[index].clone(),
+                model_no: format!("BULK-{index:04}"),
+                name: None,
+                desc: None,
+                identifiers: Vec::new(),
+                aliases: Vec::new(),
+                oem_equivalents: Vec::new(),
+                doc_refs: Vec::new(),
+                status: ModelStatus::Active,
+                extensions: Extensions::new(),
+                created_at: now,
+                updated_at: now,
+            },
+            actor,
+        )
+        .await
+        .expect("create model");
+        business_profile::create(
+            &app.db,
+            &BusinessProfile {
+                model_code: model_codes[index].clone(),
+                profile_id: "bulk".to_string(),
+                name: "Bulk Profile".to_string(),
+                select: Vec::new(),
+                extend: Vec::new(),
+                status: BusinessProfileStatus::Published,
+                desc: None,
+                edit_version: 1,
+                created_at: now,
+                updated_at: now,
+                published_at: Some(now),
+            },
+            actor,
+        )
+        .await
+        .expect("create profile");
+        document::create(
+            &app.db,
+            &Document {
+                doc_id: format!("bulk-doc-{index:04}"),
+                owner_type: DocumentOwnerType::Vendor,
+                owner_id: vendor_ids[index].clone(),
+                doc_type: DocumentType::Manual,
+                title: format!("Bulk Doc {index}"),
+                version: None,
+                lang: None,
+                uri: "https://example.com/bulk.pdf".to_string(),
+                checksum: None,
+                notes: None,
+                edit_version: 1,
+                created_at: now,
+                updated_at: now,
+            },
+            actor,
+        )
+        .await
+        .expect("create document");
+    }
+
+    assert_eq!(
+        vendor::get_by_ids(&app.db, &vendor_ids)
+            .await
+            .expect("vendors")
+            .len(),
+        total
+    );
+    assert_eq!(
+        category::get_by_ids(&app.db, &category_ids)
+            .await
+            .expect("categories")
+            .len(),
+        total
+    );
+    assert_eq!(
+        business_profile::list_published_by_model(&app.db, &model_codes)
+            .await
+            .expect("profiles")
+            .len(),
+        total
+    );
+    assert_eq!(
+        document::list_by_owners(&app.db, &vendor_ids, &[], &[])
+            .await
+            .expect("documents")
+            .len(),
+        total
+    );
+}
+
 async fn create_model(app: &TestApp, model_code: &str, model_no: &str, extra: serde_json::Value) {
     let mut payload = serde_json::json!({
         "model_code": model_code,

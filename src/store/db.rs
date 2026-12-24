@@ -82,25 +82,35 @@ impl Db {
         Ok(())
     }
 
-    /// 就绪检查：数据库可连，且至少有一条成功应用的迁移。
+    /// 就绪检查：数据库可连，且本二进制携带的每个迁移都已成功应用。
     pub async fn ready(&self) -> Result<bool, AppError> {
-        let count = match self {
+        let applied: Vec<i64> = match self {
             Self::Sqlite(pool) => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT COUNT(*) FROM _sqlx_migrations WHERE success = 1",
+                    "SELECT version FROM _sqlx_migrations WHERE success = 1",
                 )
-                .fetch_one(pool)
+                .fetch_all(pool)
                 .await?
             }
             Self::Postgres(pool) => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT COUNT(*) FROM _sqlx_migrations WHERE success = TRUE",
+                    "SELECT version FROM _sqlx_migrations WHERE success = TRUE",
                 )
-                .fetch_one(pool)
+                .fetch_all(pool)
                 .await?
             }
         };
-        Ok(count > 0)
+        let expected: Vec<i64> = match self {
+            Self::Sqlite(_) => sqlx::migrate!("./migrations/sqlite")
+                .iter()
+                .map(|migration| migration.version)
+                .collect(),
+            Self::Postgres(_) => sqlx::migrate!("./migrations/postgres")
+                .iter()
+                .map(|migration| migration.version)
+                .collect(),
+        };
+        Ok(expected.iter().all(|version| applied.contains(version)))
     }
 
     pub async fn begin(&self) -> Result<Tx<'_>, AppError> {
@@ -162,5 +172,36 @@ mod tests {
         db.migrate().await.expect("migrate sqlite");
 
         assert!(path.exists(), "sqlite file should be created");
+        assert!(
+            db.ready().await.expect("ready"),
+            "a fully migrated database must be ready"
+        );
+    }
+
+    #[tokio::test]
+    async fn ready_requires_every_embedded_migration() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let url = format!("sqlite:{}", temp.path().join("partial.db").display());
+        let db = Db::connect(&url, 1).await.expect("connect sqlite");
+        let Db::Sqlite(pool) = &db else {
+            unreachable!("sqlite test database");
+        };
+        sqlx::query(
+            "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, success BOOLEAN NOT NULL, checksum BLOB NOT NULL, execution_time BIGINT NOT NULL)",
+        )
+        .execute(pool)
+        .await
+        .expect("create migrations table");
+        sqlx::query(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (1, 'partial', 1, x'00', 0)",
+        )
+        .execute(pool)
+        .await
+        .expect("insert partial migration");
+
+        assert!(
+            !db.ready().await.expect("ready"),
+            "a single applied migration must not report ready"
+        );
     }
 }

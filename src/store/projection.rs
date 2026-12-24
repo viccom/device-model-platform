@@ -24,6 +24,24 @@ fn parse_row(row: ProjectionRow) -> Result<Projection, AppError> {
         .ok_or_else(|| AppError::Internal(format!("unknown projection status {:?}", row.status)))?;
     let rules: ProjectionRules = serde_json::from_str(&row.rules_json)
         .map_err(|error| AppError::Internal(format!("decode projection rules: {error}")))?;
+    if let Some(expected) = &row.content_hash {
+        // 与 ModelVersion 一样对**已存储的原始 rules_json** 复核 hash，
+        // 不经过 ProjectionRules round-trip，避免领域类型演进造成误报。
+        let stored_rules: serde_json::Value =
+            serde_json::from_str(&row.rules_json).map_err(|error| {
+                AppError::Internal(format!("decode stored projection rules: {error}"))
+            })?;
+        let actual = content_hash(&serde_json::json!({
+            "output_schema": row.output_schema,
+            "rules": stored_rules,
+        }));
+        if &actual != expected {
+            return Err(AppError::Internal(format!(
+                "stored projection hash mismatch for {}@{}",
+                row.name, row.version
+            )));
+        }
+    }
     Ok(Projection {
         name: row.name,
         version: row.version as u64,

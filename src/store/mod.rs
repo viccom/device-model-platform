@@ -12,6 +12,10 @@ pub mod version;
 
 pub use db::{Db, Tx};
 
+/// 批量 `IN (...)` 查询的单批绑定数上限。SQLite 的变量上限远高于此，
+/// 这里主要限制单条语句规模，并给未来更严的后端留余量。
+pub(crate) const IN_CHUNK_SIZE: usize = 500;
+
 pub(crate) fn compact_sql(column: &str) -> String {
     format!("LOWER(REPLACE(REPLACE(REPLACE({column}, ' ', ''), '_', ''), '-', ''))")
 }
