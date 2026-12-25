@@ -404,6 +404,19 @@ pub struct BundleQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CatalogQuery {
+    /// 投影 `name@version`（必须已发布）。
+    pub projection: String,
+    #[serde(default)]
+    pub vendor: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    /// 型号模糊查询（model_code / model_no / name / desc）。
+    #[serde(default)]
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateBusinessProfileRequest {
     pub profile_id: String,

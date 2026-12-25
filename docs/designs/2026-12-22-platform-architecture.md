@@ -160,7 +160,8 @@ envelope 另含 `schema`（当前为 `1`，同步器与消费方按此版本拒�
 | POST | `/api/v1/models/{model_code}/versions/{revision}/publish` | 发布（不可变起点） |
 | POST | `/api/v1/models/{model_code}/versions/{revision}/retire` | 标记退役 |
 | GET | `/api/v1/projections` | 投影清单 |
-| POST | `/api/v1/sync/bundle` | 按投影 + 型号集编译 bundle |
+| GET | `/api/v1/sync/bundle` | 按投影 + 型号集编译 bundle（`?projection=<name@ver>&models=&vendor=&category=&include_retired=`） |
+| GET | `/api/v1/sync/catalog` | 投影可见型号目录（`?projection=<name@ver>&vendor=&category=&q=`）——供消费方市场页浏览选型（V2G-G7） |
 | GET | `/api/v1/search?q=` | 多候选键解析（三态结果） |
 
 ## 八、分期

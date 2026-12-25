@@ -1021,3 +1021,77 @@ async fn latest_published_all_returns_highest_published_per_model() {
     assert_eq!(revisions.get("acme-other"), Some(&2));
     assert_eq!(latest.len(), 2, "one highest published version per model");
 }
+
+/// V2G-G7：`GET /api/v1/sync/catalog` 投影可见型号目录（供 rs-iot 市场页浏览）。
+#[tokio::test]
+async fn projection_catalog_lists_published_models() {
+    let app = TestApp::new().await;
+    setup(&app).await;
+
+    // 发布型号版本。
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions",
+            serde_json::json!({"label": "2024 年款", "content": content_payload()}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = app
+        .post(
+            "/api/v1/models/acme-dtz341/versions/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 草稿投影 → catalog 拒绝（只列已发布投影）。
+    let (status, _) = app
+        .post(
+            "/api/v1/projections",
+            serde_json::json!({
+                "name": "edge-catalog", "version": 1, "output_schema": 1,
+                "rules": {"include": {}}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, body) = app
+        .get("/api/v1/sync/catalog?projection=edge-catalog@1")
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "草稿投影不可浏览: {body}");
+
+    // 发布后可见。
+    let (status, _) = app
+        .post(
+            "/api/v1/projections/edge-catalog/1/publish",
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = app
+        .get("/api/v1/sync/catalog?projection=edge-catalog@1")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["projection"], "edge-catalog@1");
+    assert_eq!(body["schema"], 1);
+    let items = body["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "只有一个已发布型号: {body}");
+    let item = &items[0];
+    assert_eq!(item["model_code"], "acme-dtz341");
+    assert_eq!(item["model_id"], "acme-dtz341@1");
+    assert_eq!(item["revision"], 1);
+    assert_eq!(item["vendor"], "ACME");
+    assert_eq!(item["category"], "电表");
+    assert_eq!(item["points"], 2, "content.tags 点数");
+    assert_eq!(body["items"][0]["model_no"], "DTZ341");
+
+    // q 过滤（命中/未命中）。
+    let (_, hit) = app
+        .get("/api/v1/sync/catalog?projection=edge-catalog@1&q=DTZ")
+        .await;
+    assert_eq!(hit["items"].as_array().map(|a| a.len()), Some(1));
+    let (_, miss) = app
+        .get("/api/v1/sync/catalog?projection=edge-catalog@1&q=nope")
+        .await;
+    assert_eq!(miss["items"].as_array().map(|a| a.len()), Some(0));
+}

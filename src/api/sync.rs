@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 
-use crate::api::dto::BundleQuery;
+use crate::api::dto::{BundleQuery, CatalogQuery};
 use crate::api::{ApiQuery, AppState};
 use crate::domain::{
     now_secs, Category, DeviceModel, DocumentOwnerType, ModelVersion, ModelVersionStatus,
@@ -15,7 +15,9 @@ use crate::projection::{compile_bundle_with_context_and_source_base, ProjectionC
 use crate::store::{business_profile, category, document, model, projection, vendor, version};
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/sync/bundle", get(bundle))
+    Router::new()
+        .route("/sync/bundle", get(bundle))
+        .route("/sync/catalog", get(catalog))
 }
 
 async fn bundle(
@@ -167,6 +169,102 @@ async fn bundle(
         state.config.server.public_url.as_deref(),
     )?;
     Ok(Json(envelope))
+}
+
+/// `GET /api/v1/sync/catalog`：投影可见型号目录（V2G-G7 消费方目录浏览）。
+///
+/// 只列**已发布**投影下的每个型号的**最高已发布版本**，供 rs-iot 市场页浏览选型；
+/// 不含标签细节（那是 `sync/bundle` 的事）。`synced` 由消费方按本地 `sync/status`
+/// 自行比对（平台不感知消费侧状态）。
+async fn catalog(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<CatalogQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let (projection_name, projection_version) = parse_projection(&query.projection)?;
+    let projection = projection::get(&state.db, &projection_name, projection_version)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if projection.status != crate::domain::ProjectionStatus::Published {
+        return Err(AppError::Immutable(
+            "only published projections can be browsed".to_string(),
+        ));
+    }
+    let models = list_all_models(
+        &state.db,
+        query.vendor.as_deref(),
+        query.category.as_deref(),
+    )
+    .await?;
+    let latest = version::latest_published_all(&state.db).await?;
+    let mut latest_by_code: BTreeMap<String, ModelVersion> = latest
+        .into_iter()
+        .map(|version| (version.model_code.clone(), version))
+        .collect();
+
+    let vendor_ids: Vec<String> = models
+        .iter()
+        .map(|model| model.vendor_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let category_ids: Vec<String> = models
+        .iter()
+        .map(|model| model.category_id.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let vendors = vendor::get_by_ids(&state.db, &vendor_ids).await?;
+    let categories = category::get_by_ids(&state.db, &category_ids).await?;
+
+    let mut items = Vec::new();
+    for model in models {
+        let Some(version) = latest_by_code.remove(&model.model_code) else {
+            continue; // 无已发布版本 → 不可消费
+        };
+        if let Some(q) = query.q.as_deref() {
+            let needle = q.trim().to_ascii_lowercase();
+            if !needle.is_empty() {
+                let hay = format!(
+                    "{} {} {} {}",
+                    model.model_code,
+                    model.model_no,
+                    model.name.clone().unwrap_or_default(),
+                    model.desc.clone().unwrap_or_default()
+                )
+                .to_ascii_lowercase();
+                if !hay.contains(&needle) {
+                    continue;
+                }
+            }
+        }
+        let vendor_name = vendors
+            .get(&model.vendor_id)
+            .map(|v| v.name.clone())
+            .unwrap_or_else(|| model.vendor_id.clone());
+        let category_name = categories
+            .get(&model.category_id)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| model.category_id.clone());
+        let points = version.content.tags.len();
+        items.push(serde_json::json!({
+            "model_code": model.model_code,
+            "model_id": format!("{}@{}", model.model_code, version.revision),
+            "revision": version.revision,
+            "vendor_id": model.vendor_id,
+            "vendor": vendor_name,
+            "category_id": model.category_id,
+            "category": category_name,
+            "model_no": model.model_no,
+            "name": model.name,
+            "desc": model.desc,
+            "points": points,
+        }));
+    }
+    Ok(Json(serde_json::json!({
+        "projection": query.projection,
+        "schema": projection.output_schema,
+        "items": items,
+    })))
 }
 
 async fn load_contexts(
