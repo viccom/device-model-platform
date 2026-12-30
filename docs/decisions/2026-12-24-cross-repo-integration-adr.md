@@ -6,7 +6,7 @@
 > **代码**：无（本仓不落地；门户与集成层由 iot-fleet 实现）
 > **测试**：无
 > **遗留**：Hub 补 `x-request-id`（D5）；D2 由网关映射实现（不改本仓内部路由）
-> **回写（2026-12-30）**：统一门户决策由 **iot-fleet 仓库** `docs/decisions/2026-12-30-portal-integration.md` 定稿——
+> **回写（2026-12-30）**：统一门户决策由 **iot-fleet 门户 ADR** 定稿（iot-fleet 为非公开仓库，此处不列路径）——
 > **一个前端（统一 SPA）+ 一个登录（只登 iot-fleet）+ 一个网关（前缀反代，只读 viewer token）**；
 > **不做 OIDC、不做 `platform_jwt`、不做 RS256/JWKS**。故本 ADR **D3（OIDC 统一身份）与 D4（门户拓扑二选一）被取代**；
 > **D2** 目标不变但改由网关前缀映射实现（**不改本仓内部路由**）；**D1/D5/D6/D7 继续有效**。
@@ -75,7 +75,7 @@
 - **token 保留**：DMP `auth.token` 与 Hub `[[auth].tokens]]` 继续作为 **bootstrap/机器** 凭据（`dmp-sync` 同步器、CI、cron）。生产必须走 `DMP_TOKEN`/`ISH_TOKEN` 环境注入，不入库不入仓。
 - OIDC 未落地前，集成只做 D2/D5 等无状态项，**不做**“一套登录”承诺。
 
-> **取代（2026-12-30）**：统一登录简化为 **只登 iot-fleet 一处**（iat-fleet 仓库门户 ADR）；
+> **取代（2026-12-30）**：统一登录简化为 **只登 iot-fleet 一处**（iot-fleet 门户 ADR）；
 > **不引入 OIDC、不做 `platform_jwt`、不做跨服务角色映射矩阵**。门户网关用 DMP/Hub 的**只读 viewer token** 调用下游。
 > 本节其余内容作历史记录保留，不再实施。
 
@@ -88,7 +88,7 @@
 - 导航互链：DMP 型号页 ↔ Hub 适用脚本页（`applicability` 深链），符合两仓既有互链设想。
 - 门户层**只做展示与转发**：不聚合写事务、不复制领域数据。
 
-> **取代（2026-12-30）**：门户拓扑**定为方案 B（合并 SPA）**，且**由 iot-fleet 承载**（iot-fleet 仓库门户 ADR）：
+> **取代（2026-12-30）**：门户拓扑**定为方案 B（合并 SPA）**，且**由 iot-fleet 承载**（iot-fleet 门户 ADR）：
 > 一个 SPA（`/fleet` `/models` `/scripts` 三路由区，DMP/Hub 的 Vue 视图迁入）+ 网关前缀反代 + 单登录。
 > **不选** A（iframe 外壳）、**不选**两阶段。本节其余内容作历史记录保留，不再实施。
 
