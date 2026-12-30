@@ -120,6 +120,22 @@ async fn anonymous_write_and_non_sync_reads_still_require_auth() {
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "匿名建投影必须 401");
+
+    // sync 路径只注册 GET：匿名 POST 落到方法不匹配（405），handler 从不执行——
+    // 公开面结构上没有写路由（405 而非 401：路由表层面就没有 POST /sync/*）。
+    let (status, _) = app
+        .request(
+            Method::POST,
+            "/api/v1/sync/catalog?projection=rs-iot-edge%403",
+            Some(json!({})),
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "POST /sync/catalog 必须 405（无写路由）"
+    );
 }
 
 #[tokio::test]
