@@ -1,11 +1,16 @@
 # ADR：device-model-platform 与 iot-script-hub 的跨仓集成（统一门户 / OIDC / 网关聚合）
 
-> **状态**：in-review（草案，待评审；边界方向已定，落地项待评审后分期实施）
+> **状态**：accepted（2026-12-30 评审：D1/D5/D6/D7 定稿并已回写两仓；**D3/D4 被 iot-fleet 门户决策取代**，见下方回写）
 > **日期**：2026-12-24
-> **实施**：未开始（评审通过后按 §7 分期落地）
-> **代码**：无（草案阶段；拟建集成层与两仓既有 API 的适配改动）
-> **测试**：无（草案阶段）
-> **遗留**：全部（路由命名空间、统一身份、request-id、门户聚合、统一运维视图）
+> **实施**：未开始（按 §7 分期；D3/D4 由 iot-fleet 门户 ADR 接管）
+> **代码**：无（本仓不落地；门户与集成层由 iot-fleet 实现）
+> **测试**：无
+> **遗留**：Hub 补 `x-request-id`（D5）；D2 由网关映射实现（不改本仓内部路由）
+> **回写（2026-12-30）**：统一门户决策由 **iot-fleet 仓库** `docs/decisions/2026-12-30-portal-integration.md` 定稿——
+> **一个前端（统一 SPA）+ 一个登录（只登 iot-fleet）+ 一个网关（前缀反代，只读 viewer token）**；
+> **不做 OIDC、不做 `platform_jwt`、不做 RS256/JWKS**。故本 ADR **D3（OIDC 统一身份）与 D4（门户拓扑二选一）被取代**；
+> **D2** 目标不变但改由网关前缀映射实现（**不改本仓内部路由**）；**D1/D5/D6/D7 继续有效**。
+> 门户对 DMP 一期**只读**，DMP 侧只需建一个 `viewer` 用户 + 一次性 token 给网关，**后端不改**。
 > **关联**：[平台范围/身份/版本](2026-12-22-platform-scope-identity-versioning.md)、[同步消费契约](2026-12-23-sync-consumer-contract.md)、[详细架构设计 v1.1](../designs/2026-12-23-platform-architecture-design.md)、iot-script-hub 仓库 `docs/decisions/2026-12-24-script-hub-service-boundary.md`、rs-iot 仓库 `docs/decisions/2026-12-22-device-model-platform-sync.md`
 
 ## 1. 问题
@@ -57,8 +62,12 @@
 - Hub 需把当前**硬编码**的 `/api/v1/...` 改为与 DMP 同构的 `.nest(...)` 写法（见 Hub 仓库 src/api/mod.rs、src/api/packages.rs、src/api/audit.rs），使前缀成为部署期可配置项而非散落在各 router。
 - `/api/v1/audit` 冲突消解：各自归入命名空间（DMP `/api/v1/models/audit` 或保留 `/api/v1/audit` 而 Hub 走 `/api/v1/scripts/audit`），二选一由评审定，**不得两边都占用根 /api/v1/audit**。
 - D2.3 只读分发面：Hub 的 `/catalog/index.json(.sig)` 被 rs-iot 直接消费，**路径稳定性优先**；默认保留独立 `/catalog/*`（可与主 API 不同域名/不同访问策略），不强行并入 `/api/v1`。若并入，需同步改 rs-iot 消费端并更新 Hub API 草案。
+- **回写（2026-12-30）**：D2 的**目标保留**（消除 `/api/v1/audit` 冲突、统一入口），但**实现方式改为网关前缀映射**
+  （iot-fleet 网关把 `/api/models/*` 映射到 DMP `/api/v1/*`、`/api/scripts/*` 映射到 Hub `/api/v1/*`），
+  **不要求改 DMP/Hub 内部路由、不要求 Hub 改 `.nest`**。理由：改内部路由要同步改两仓代码 + 前端 base + 测试，
+  收益只是「网关少一层映射」。前面「Hub 需把 `...` 改为 `.nest(...)`」一条**不再要求**。
 
-### D3 统一身份：OIDC 为唯一人类登录，token 仅留机器用途
+### D3 统一身份：OIDC 为唯一人类登录，token 仅留机器用途 —— **已被取代（2026-12-30）**
 
 - 引入 OIDC（授权码 + PKCE）作为**人类用户**统一登录；网关完成登录并向下游传递标准化身份。
 - **身份映射**：OIDC `sub`（或稳定 claim）作为两库的用户锚点；DMP `users.user_id`、Hub 令牌 `name`/`publisher` 与之对应；审计 `actor` 统一写 `sub`/显示名。
@@ -66,7 +75,11 @@
 - **token 保留**：DMP `auth.token` 与 Hub `[[auth].tokens]]` 继续作为 **bootstrap/机器** 凭据（`dmp-sync` 同步器、CI、cron）。生产必须走 `DMP_TOKEN`/`ISH_TOKEN` 环境注入，不入库不入仓。
 - OIDC 未落地前，集成只做 D2/D5 等无状态项，**不做**“一套登录”承诺。
 
-### D4 网关与门户拓扑
+> **取代（2026-12-30）**：统一登录简化为 **只登 iot-fleet 一处**（iat-fleet 仓库门户 ADR）；
+> **不引入 OIDC、不做 `platform_jwt`、不做跨服务角色映射矩阵**。门户网关用 DMP/Hub 的**只读 viewer token** 调用下游。
+> 本节其余内容作历史记录保留，不再实施。
+
+### D4 网关与门户拓扑 —— **已被取代（2026-12-30）**
 
 - 一个对外域名 + TLS 终结 + 反向代理（沿用现有 1Panel/OpenResty 模式），按 D2 前缀分流到两个回源进程。
 - 统一前端二选一（评审定）：
@@ -74,6 +87,10 @@
   - **B. 合并 SPA**：一个前端工程、两条路由区（`/models/*` 与 `/scripts/*`），后端仍两进程。
 - 导航互链：DMP 型号页 ↔ Hub 适用脚本页（`applicability` 深链），符合两仓既有互链设想。
 - 门户层**只做展示与转发**：不聚合写事务、不复制领域数据。
+
+> **取代（2026-12-30）**：门户拓扑**定为方案 B（合并 SPA）**，且**由 iot-fleet 承载**（iot-fleet 仓库门户 ADR）：
+> 一个 SPA（`/fleet` `/models` `/scripts` 三路由区，DMP/Hub 的 Vue 视图迁入）+ 网关前缀反代 + 单登录。
+> **不选** A（iframe 外壳）、**不选**两阶段。本节其余内容作历史记录保留，不再实施。
 
 ### D5 可观测与运维统一（低成本、可先做）
 
