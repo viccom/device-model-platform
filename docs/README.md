@@ -33,6 +33,7 @@
 | [2026-12-23-rbac-v1.md](decisions/2026-12-23-rbac-v1.md) | RBAC V1：三角色权限矩阵（viewer/editor/admin）、`users` 表与一次性 API Token、保留 `auth.token` 作为 bootstrap admin、审计 actor 身份；OIDC/密码登录未实施 | **部分实施** |
 | [2026-12-24-cross-repo-integration-adr.md](decisions/2026-12-24-cross-repo-integration-adr.md) | 跨仓集成（DMP + iot-script-hub）：保留双服务双库、新增聚合门户；路由命名空间化、OIDC 统一登录与角色映射、request-id/指标统一、门户/前端拓扑、交叉引用保持不透明字符串、集成层不变量与分期 | **评审中** |
 | [2026-12-30-sync-anonymous-read.md](decisions/2026-12-30-sync-anonymous-read.md) | sync 消费面（catalog/bundle）改匿名只读：便携包免 token；红线=只允许两个 GET、写面与上传永远 protected+绑定用户；路由分层实现与兼容性（token 配置保留） | **已实施**（px 部署待放行） |
+| [2026-12-30-bundle-ed25519-signing-plan.md](decisions/2026-12-30-bundle-ed25519-signing-plan.md) | bundle ed25519 分离签名计划：目录分发面统一为 Hub 优选机制（签名域=canonical(models[])、独立 .sig GET 端点、编译期公钥验签、wire 字节零变更）；触发条件与实施前验证点已列 | **待实施** |
 
 ## designs/ — 设计定稿（怎么做，日期命名）
 

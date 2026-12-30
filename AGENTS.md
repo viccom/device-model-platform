@@ -99,4 +99,5 @@ CI 定义在 `.github/workflows/ci.yml`（fmt/docs/clippy/全量测试 + PG serv
 ## 11. 当前下一步
 
 M1–M3 第一切片、同步器 CLI、RBAC、request_id、审计查询、`/metrics` 与管理 UI 已完成：目录 CRUD、候选键/别名/OEM 检索、ETag 乐观锁、ModelVersion 生命周期（draft/publish/retire）、content hash、Projection 编译与 bundle、Modbus/OPC UA 地址校验、BusinessProfile/Document CRUD、投影可选应用，workspace 内的 `dmp-sync`（拉取、schema/hash 校验、本地 rs-iot apply、指数退避重试），viewer/editor/admin 权限矩阵、`users` 表与一次性 API Token、审计 actor 身份、`x-request-id`、审计查询面与 Prometheus 指标；`frontend/` 已实现 Vue 3 管理台并完成真实 SQLite 联调。rs-iot P3 已用本仓实际 bundle 快照完成 apply/status 跨仓契约级验证。下一步 M3：OIDC/密码登录、真实部署联调与人工验收、管理 UI 后续增强（导入导出等）。
+- **已排期计划（accepted，未开工）**：bundle ed25519 分离签名——目录分发面与 iot-script-hub 统一为优选机制（`docs/decisions/2026-12-30-bundle-ed25519-signing-plan.md`）；触发条件 = bundle 经 CDN/镜像分发、不可控网络开放匿名面、或便携包要求离线验真（见该 ADR §7）。
 
