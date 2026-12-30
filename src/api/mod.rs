@@ -49,7 +49,14 @@ pub struct AppState {
     pub metrics: Arc<metrics::Metrics>,
 }
 
-/// 构建完整路由。`/healthz` 与 `/readyz` 不鉴权，`/api/v1` 全部要求 Bearer Token。
+/// 构建完整路由。`/healthz` 与 `/readyz` 不鉴权；`/api/v1` 默认要求 Bearer Token，
+/// **唯一例外**是 `GET /api/v1/sync/catalog` 与 `GET /api/v1/sync/bundle`（匿名只读消费面，
+/// 见 `sync` 模块与本仓 `docs/decisions/2026-12-30-sync-anonymous-read.md`）。
+///
+/// 边界的机器保证（tests/sync_anonymous_e2e.rs 钉住）：
+/// - `sync::router()` 只含 GET 路由——任何写端点、以及未来的「设备模型上传」必须挂在
+///   protected 层（绑定用户身份），**禁止**加进 sync 模块；
+/// - 未发布投影对匿名与登录同样不可读（状态判定在 handler 内，两层共用）。
 pub fn router(state: AppState) -> Router {
     let request_metrics = state.metrics.clone();
     let protected = Router::new()
@@ -61,7 +68,6 @@ pub fn router(state: AppState) -> Router {
         .merge(business_profiles::router())
         .merge(projections::router())
         .merge(documents::router())
-        .merge(sync::router())
         .merge(users::router())
         .merge(search::router())
         .route("/meta", get(meta))
@@ -74,7 +80,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics_endpoint))
-        .nest("/api/v1", protected)
+        // sync 匿名读面与 protected 并列挂在 /api/v1 下（route_layer 只作用于 protected 内路由）
+        .nest("/api/v1", sync::router().merge(protected))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(
             TraceLayer::new_for_http()

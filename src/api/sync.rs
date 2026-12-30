@@ -14,6 +14,12 @@ use crate::error::AppError;
 use crate::projection::{compile_bundle_with_context_and_source_base, ProjectionContext};
 use crate::store::{business_profile, category, document, model, projection, vendor, version};
 
+/// 消费面路由（**匿名只读**，ADR 2026-12-30）：便携包/同步器不携带平台凭据也能拉目录与投影。
+///
+/// 红线：本模块**只允许 GET**——任何写端点、以及未来的设备模型上传，一律挂到 `api/mod.rs`
+/// 的 protected 层（Bearer + RBAC，绑定用户身份）；在这里加非 GET 路由会让匿名面直接获得写权。
+/// 两个 handler 不依赖 `AuthedUser`/审计 actor；未发布投影的可见性判定在 handler 内，
+/// 匿名与登录行为一致（tests/sync_anonymous_e2e.rs 双向钉住）。
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/sync/bundle", get(bundle))

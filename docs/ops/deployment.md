@@ -47,7 +47,7 @@ SPA 回退由反代片段 `try_files $uri $uri/ /index.html` 提供；`/api/`、
 安全清单：
 
 - 生产必须用 `DMP_TOKEN` 注入 bootstrap admin token，不写进仓库/镜像。
-- 只读消费方（看板、同步器）应创建 `viewer` 用户 token；发布/退役只给 `admin`。
+- 只读消费方（看板、同步器）可匿名访问 sync 两面（2026-12-30 起，见 decisions ADR）；需要访问其它读面时创建 `viewer` 用户 token；发布/退役只给 `admin`。
 - 平台默认监听 `127.0.0.1`；对外由反向代理终结 TLS。
 - `/healthz`、`/readyz` 公开；`/api/v1/*` 全部要求 Bearer Token。
 
@@ -98,7 +98,7 @@ WantedBy=multi-user.target
 
 ```bash
 export DMP_SYNC_PLATFORM_URL=https://models.example.com
-export DMP_SYNC_PLATFORM_TOKEN='<viewer-or-admin-token>'
+export DMP_SYNC_PLATFORM_TOKEN='<viewer-or-admin-token>'   # sync/bundle 已匿名可读；带 token 亦兼容
 export DMP_SYNC_RSIOT_TOKEN='<rs-iot-jwt>'
 dmp-sync --projection rs-iot-edge@3 --models acme-dtz341@3 \
   --rsiot-url http://127.0.0.1:20000

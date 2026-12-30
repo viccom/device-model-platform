@@ -719,7 +719,7 @@ format = "text"                    # text | json
 - 前缀 `/api/v1`，JSON；错误见 §9.5。
 - 元数据写操作返回资源与 `ETag: "<edit_version>"`；PATCH 必须携带匹配的 `If-Match`（支持 `*` 与多值），不匹配返回 412；草稿版本另有自己的 `edit_version`。
 - 分页 `limit`（默认 50，最大 200）/ `offset`。
-- V1 认证：`Authorization: Bearer <token>`；角色见 [RBAC V1](../decisions/2026-12-23-rbac-v1.md)。`[auth].token` 为 bootstrap admin，其它用户 token 由 admin 创建/轮换。
+- V1 认证：`Authorization: Bearer <token>`；角色见 [RBAC V1](../decisions/2026-12-23-rbac-v1.md)。`GET /api/v1/sync/catalog|bundle` 自 2026-12-30 起匿名只读（[ADR](../decisions/2026-12-30-sync-anonymous-read.md)），其余 `/api/v1` 面仍要求 Bearer。`[auth].token` 为 bootstrap admin，其它用户 token 由 admin 创建/轮换。
 
 | 方法 | 路径 | 语义 |
 |---|---|---|
@@ -747,7 +747,7 @@ format = "text"                    # text | json
 | POST | `/api/v1/users/{user_id}/token` | 轮换 API Token（admin） |
 | GET | `/api/v1/audit?entity_type=&entity_id=&action=` | 审计查询（admin，倒序分页） |
 | GET | `/metrics` | Prometheus 文本指标（公开，供抓取） |
-| GET | `/api/v1/sync/bundle?projection=&models=&vendor=&include_retired=` | 编译 bundle |
+| GET | `/api/v1/sync/bundle?projection=&models=&vendor=&include_retired=` | 编译 bundle（**匿名可读**） |
 | GET | `/api/v1/search?q=` | 多候选键检索（三态） |
 | GET | `/healthz` / `/readyz` | 存活 / 就绪 |
 
